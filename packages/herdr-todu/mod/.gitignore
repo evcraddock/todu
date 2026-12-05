@@ -1,0 +1,3 @@
+# Herdr generates local editor declarations during validation.
+/gpui-kit.d.ts
+/jsconfig.json

@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build:core && npm run build:engine && npm run build:recurring-worker && npm run build:daemon && npm run build:cli && npm run build:tui",
+    "build": "npm run build:core && npm run build:engine && npm run build:recurring-worker && npm run build:daemon && npm run build:cli && npm run build:tui && npm run --workspace=packages/herdr-todu build",
     "build:core": "npm run --workspace=packages/core build",
     "build:engine": "npm run --workspace=packages/engine build",
     "build:recurring-worker": "npm run --workspace=packages/recurring-worker build",

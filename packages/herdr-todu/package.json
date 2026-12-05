@@ -1,0 +1,16 @@
+{
+  "name": "@todu/herdr-todu",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "herdr-todu": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/index.js"
+  },
+  "dependencies": {
+    "@todu/cli": "*",
+    "@todu/core": "*"
+  }
+}
