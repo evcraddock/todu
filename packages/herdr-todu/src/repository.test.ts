@@ -11,6 +11,7 @@ describe("repository binding resolution", () => {
   it.each([
     ["git@github.com:example/project.git", "github"],
     ["ssh://git@github.com/example/project.git", "github"],
+    ["git@forge.example:/example/project.git", "forgejo"],
     ["https://forge.example/example/project.git/", "forgejo"],
   ])("normalizes %s", (url, provider) => {
     expect(normalizeRemote(url)).toEqual({ provider, targetRef: "example/project" });

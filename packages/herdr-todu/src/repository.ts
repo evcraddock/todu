@@ -17,7 +17,7 @@ export function normalizeRemote(raw: string) {
   const match = /^(?:git@([^:/]+):|ssh:\/\/git@([^/]+)\/|https?:\/\/([^/]+)\/)(.+?)\/?$/.exec(raw);
   if (!match) throw new Error("Unsupported Git remote format.");
   const host = (match[1] ?? match[2] ?? match[3]).split("@").pop()?.toLowerCase();
-  const targetRef = match[4].replace(/\.git$/, "");
+  const targetRef = match[4].replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
   if (!host || !targetRef.includes("/")) throw new Error("Unsupported Git remote format.");
   return { provider: host === "github.com" ? "github" : "forgejo", targetRef };
 }

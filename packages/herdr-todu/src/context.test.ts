@@ -10,5 +10,6 @@ it("retains the source terminal when focus moves to the panel, not the space fol
   const panel = { ...term, terminal: null, cwd: null };
   expect(panelContext(panel, [other, term], space, source)).toEqual(source);
   expect(panelContext(panel, [other, term], space, null)).toBeNull();
+  expect(panelContext(panel, [other], space, source)).toBeNull();
   expect(panelContext({ ...panel, tab: "new" }, [other, term], space, source)).toBeNull();
 });

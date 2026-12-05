@@ -4,7 +4,7 @@ export function panelContext(focus, allPanes, space, previous) {
   const tab = focus.tab;
   const candidates = allPanes.filter(p => p.tab === tab && p.terminal);
   const pane = focus.terminal ? null : candidates.find(p => p.terminal === previous?.terminal)
-    ?? (candidates.length === 1 ? candidates[0] : null);
+    ?? (!previous && candidates.length === 1 ? candidates[0] : null);
   const terminal = focus.terminal ?? pane?.terminal;
   const cwd = focus.terminal ? focus.cwd : pane?.cwd;
   if (!terminal || !cwd) return null;
