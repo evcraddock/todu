@@ -9,6 +9,12 @@ import type {
   TaskWithDetail,
 } from "@todu/core";
 
+import { isValidStatusTransition, TASK_STATUSES } from "@todu/core";
+
+function statusChoices(from: TaskStatus) {
+  return TASK_STATUSES.filter((to) => isValidStatusTransition(from, to));
+}
+
 type Request = <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
 
 export async function listProjects(request: Request) {
@@ -45,7 +51,12 @@ export async function editTask(request: Request, projectId: string, id: string, 
   const task = await request<TaskWithDetail>("task.get", { id });
   if (task.projectId !== projectId) throw new Error("Task no longer belongs to this project.");
   const updated = await request<Task>("task.update", { id, input: edit });
-  return { id: updated.id, status: updated.status, priority: updated.priority };
+  return {
+    id: updated.id,
+    status: updated.status,
+    priority: updated.priority,
+    statusChoices: statusChoices(updated.status),
+  };
 }
 
 export async function panelData(
@@ -69,6 +80,7 @@ export async function panelData(
       project: project.name,
       title: task.title,
       status: task.status,
+      statusChoices: statusChoices(task.status),
       priority: task.priority,
       description: task.description ?? "",
       approval: task.descriptionApproval?.state,

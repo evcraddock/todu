@@ -40,4 +40,6 @@ If several terminals are present and the mod does not yet know which folder to u
 
 The Herdr view invokes a short-lived TypeScript helper with the terminal’s working directory. It uses the workspace CLI’s socket client and configuration; it does not initialize storage or launch a daemon. No Pi extension or Git provider credentials are required.
 
+Edits target the task ID. The helper checks its project before saving, but the check and write are separate daemon calls. If another client moves that task between the two calls, the edit can follow it into the destination project.
+
 Matching follows the Pi extension’s repository check: prefer `origin`, otherwise use a sole remote. Match the normalized provider and target ref to exactly one repository integration binding (including bindings with sync disabled), then use its project ID. No match, ambiguous remotes or bindings, and unavailable data produce a message rather than a guessed project. The open list includes active, in-progress and waiting tasks, with in-progress tasks first.

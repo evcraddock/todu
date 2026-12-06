@@ -75,6 +75,7 @@ describe("Todu panel", () => {
         id: "t",
         status: "done",
         priority: "low",
+        statusChoices: ["active", "done"],
       });
       expect(rpc).toHaveBeenCalledWith("task.update", { id: "t", input: edit });
     },
@@ -96,7 +97,13 @@ describe("Todu panel", () => {
     const rpc = fixture({
       "integration.list": [binding],
       "project.get": { name: "Custom name" },
-      "task.get": { projectId: "p", title: "One", description: "Body", priority: "low" },
+      "task.get": {
+        projectId: "p",
+        title: "One",
+        description: "Body",
+        status: "canceled",
+        priority: "low",
+      },
       "note.list": [
         { author: "Old", authorActorId: "alice", createdAt: "2026-01-01", content: "Discussion" },
       ],
@@ -105,6 +112,7 @@ describe("Todu panel", () => {
     expect(await panelData(repo, rpc, "task-1")).toMatchObject({
       project: "Custom name",
       description: "Body",
+      statusChoices: ["active", "canceled"],
       priority: "low",
       comments: [{ author: "Alice", createdAt: "2026-01-01", content: "Discussion" }],
     });

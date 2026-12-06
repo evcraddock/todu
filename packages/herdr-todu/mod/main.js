@@ -52,7 +52,9 @@ function filterBar(filters, expanded, highlighted, toggle, select, reset) {
   return bar;
 }
 
-const EDIT_VALUES = {status: ["active", "inprogress", "waiting", "done", "canceled"], priority: ["high", "medium", "low"]};
+function editValues(field, data) {
+  return field === "status" ? data?.statusChoices ?? [] : field === "priority" ? ["high", "medium", "low"] : [];
+}
 
 function projectPane(tab) {
   const matches = panes().filter(p => p.tab === tab && p.mod === "herdr-todu");
@@ -136,12 +138,12 @@ export default class ToduPanel extends View {
 
   startEdit(field, cx) {
     if (this.saving || !this.data?.projectId || this.editError) return;
-    this.editor = {field, index: Math.max(0, EDIT_VALUES[field].indexOf(this.data[field]))};
+    this.editor = {field, index: Math.max(0, editValues(field, this.data).indexOf(this.data[field]))};
     cx.notify();
   }
 
   saveEdit(field, value, cx) {
-    if (this.saving || this.editError || !this.data?.projectId || !this.taskId || !EDIT_VALUES[field]?.includes(value)) return;
+    if (this.saving || this.editError || !this.data?.projectId || !this.taskId || !editValues(field, this.data).includes(value)) return;
     this.editor = null;
     if (value === this.data[field]) { cx.notify(); return; }
     const generation = this.generation, task = this.taskId, {cwd, on} = this.location;
@@ -154,7 +156,7 @@ export default class ToduPanel extends View {
         if (r.code !== 0) throw new Error(r.stderr.trim() || "Task update failed.");
         const updated = JSON.parse(r.stdout);
         if (updated.id !== task || updated[field] !== value) throw new Error("The update was not confirmed.");
-        if (generation === this.generation) Object.assign(this.data, {status: updated.status, priority: updated.priority});
+        if (generation === this.generation) Object.assign(this.data, {status: updated.status, statusChoices: updated.statusChoices, priority: updated.priority});
       } catch (error) {
         if (generation === this.generation) this.editError = `${error} Refresh to check the task before editing again.`;
       } finally { this.saving = false; if (!this.closed) cx.notify(); }
@@ -196,7 +198,7 @@ export default class ToduPanel extends View {
       this.load(cx, this.selected.get(this.scopeKey()));
     }
     const action = (c, id) => { this.expandedFilter = null; this.load(c, id); c.notify(); };
-    const refresh = c => action(c, this.taskId);
+    const refresh = c => { if (!this.saving) action(c, this.taskId); };
     const scope = this.scopeKey();
     const cursorKey = this.picking ? `projects:${key}` : scope;
     const filters = this.filters.get(scope) ?? DEFAULT_FILTERS;
@@ -259,7 +261,7 @@ export default class ToduPanel extends View {
       const matches = (...keys) => keys.includes(k) || keys.includes(e.keystroke);
       if (this.taskId && this.saving) return;
       if (this.editor) {
-        const ed = this.editor, values = EDIT_VALUES[ed.field];
+        const ed = this.editor, values = editValues(ed.field, data);
         if (matches("escape", "h", "left")) this.editor = null;
         else if (matches("j", "down")) ed.index = Math.min(values.length - 1, ed.index + 1);
         else if (matches("k", "up")) ed.index = Math.max(0, ed.index - 1);
@@ -299,14 +301,14 @@ export default class ToduPanel extends View {
       .size_full().min_h(0).p(8).gap(6).text_size(13).text_color(theme().foreground)
       .child(h_flex().items_center().gap(8).pb(6).border_b(1).border_color(theme().border)
         .child(div().flex_1().min_w(0).font_semibold().child(heading))
-        .when(Boolean(location), el => el.child(button("todu-projects", this.picking ? "← Back" : "Projects", picker)))
-        .when(Boolean(this.taskId), el => el.child(button("todu-back", "← Tasks", c => action(c))))
-        .when(Boolean(location), el => el.child(button("todu-refresh", "Refresh (r)", refresh))))
+        .when(Boolean(location) && !this.saving, el => el.child(button("todu-projects", this.picking ? "← Back" : "Projects", picker)))
+        .when(Boolean(this.taskId) && !this.saving, el => el.child(button("todu-back", "← Tasks", c => action(c))))
+        .when(Boolean(location) && !this.saving, el => el.child(button("todu-refresh", "Refresh (r)", refresh))))
       .when(Boolean(location) && !this.taskId && !this.picking, el => el.child(filterBar(filters, this.expandedFilter, this.filterChoice, toggle, select, c => select(DEFAULT_FILTERS, c))))
       .when(Boolean(this.editor), el => {
         const {field, index} = this.editor;
         const choices = h_flex().flex_wrap().gap(4);
-        EDIT_VALUES[field].forEach((value, i) => choices.child(button(`set-${field}-${value}`,
+        editValues(field, data).forEach((value, i) => choices.child(button(`set-${field}-${value}`,
           `${data[field] === value ? "✓ " : ""}${FILTER_LABELS[field][value]}`, c => this.saveEdit(field, value, c))
           .when(index === i, row => row.bg(theme().selected))));
         return el.child(v_flex().gap(2).child(`Set ${field} · click or press Enter to save`).child(choices));
