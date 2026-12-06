@@ -93,6 +93,10 @@ Compatibility guidance:
 - The CLI and desktop app both use the same default user-local config and data paths, so the CLI targets the same local daemon and dataset unless you override paths with env vars.
 - For automatic recurring task generation, follow [Recurring Worker Installation](docs/recurring-worker-installation.md).
 
+### Herdr Desktop panel
+
+Install with `npm install -g @todu/herdr-todu` and run `herdr-todu install-mod`. From a registered project's terminal in Herdr, run `herdr-app do pane.split --direction right --mod herdr-todu`. See the [Herdr panel guide](packages/herdr-todu/README.md#install-and-open) for prerequisites, updates, and remote spaces.
+
 ### Terminal UI app (early standalone package)
 
 The TUI is published as its own npm app so terminal UI improvements can ship incrementally without waiting for the full desktop or CLI release surface.

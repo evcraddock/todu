@@ -2,6 +2,12 @@ import { View, div } from "gpui-kit";
 import { h_flex, ScrollHandle, TextView, v_flex } from "gpui-base";
 import { checking, exec, focused, nextCommand, panes, run, spaces, theme } from "herdr";
 import { panelContext } from "./context.js";
+import { localRuntime } from "./runtime.js";
+
+function runHelper(args, {cwd, on}) {
+  if (on == null && localRuntime) return exec(localRuntime.node, [localRuntime.helper, ...args], {cwd, on});
+  return exec("herdr-todu", args, {cwd, on});
+}
 
 function button(id, label, click) {
   return div().id(id).p(6).rounded(5).cursor_pointer().hover(s => s.bg(theme().hover))
@@ -119,7 +125,7 @@ export default class ToduPanel extends View {
     if (!this.picking && this.projects.has(this.key)) args.push("--project", this.projects.get(this.key));
     cx.spawn(async cx => {
       try {
-        const r = await exec("herdr-todu", args, { cwd: location.cwd, on: location.on });
+        const r = await runHelper(args, location);
         if (generation !== this.generation) return;
         if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot read Todu data.");
         this.data = JSON.parse(r.stdout);
@@ -152,7 +158,7 @@ export default class ToduPanel extends View {
     cx.notify();
     cx.spawn(async cx => {
       try {
-        const r = await exec("herdr-todu", args, {cwd, on});
+        const r = await runHelper(args, {cwd, on});
         if (r.code !== 0) throw new Error(r.stderr.trim() || "Task update failed.");
         const updated = JSON.parse(r.stdout);
         if (updated.id !== task || updated[field] !== value) throw new Error("The update was not confirmed.");

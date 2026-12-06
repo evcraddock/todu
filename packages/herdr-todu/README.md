@@ -1,4 +1,4 @@
-# Herdr Todu panel (prototype)
+# Herdr Todu panel
 
 A task pane for Herdr Desktop. It follows the focused terminal’s repository. Use the **Status** and **Priority** filters together to narrow the list. Status defaults to open tasks; **All statuses** also includes done and canceled tasks. **Reset** restores the defaults. Select a task to see its description and discussion, including authors and timestamps. **← Tasks** returns to the list; **Refresh (r)** reloads the current view from the daemon. With the panel focused, press **r** in the task list, Task Details, or the project picker. Selecting a task does not change it. In Task Details, click **Status** or **Priority**, then click a value to save just that field. Descriptions and comments use Herdr’s native Markdown preview. Raw HTML is shown literally, and imported content pending approval stays plain text.
 
@@ -6,35 +6,33 @@ A task pane for Herdr Desktop. It follows the focused terminal’s repository. U
 
 With the panel focused, use **j/k** (or ↓/↑) to move the highlight, **g/G** for first/last, and **l** or **Enter** to open. **h** goes from details to tasks or from tasks to projects. **Shift+P** toggles the project picker; choose **Follow current folder** to resume repository-based selection. Browsing another project does not change the terminal’s directory. In Task Details, **j/k** or **↓/↑** scroll by line, **Page Up/Page Down** scroll by page, and **g/G** jump to the top/bottom. On the task list, **s** opens the status filter and **p** opens the priority filter. Use **j/k** to highlight a value and **Enter** to apply it without editing any task. In Task Details, the same keys edit that task’s status or priority; **Enter** saves. **Esc** cancels either chooser. To move keyboard focus from the terminal into a neighboring panel, use Herdr’s pane navigation (⌘⌥→ for a pane on the right in the default macOS bindings).
 
-## Try it
+## Install and open
 
-From the Todu repository root, with the repo’s supported Node.js version, Git, Herdr Desktop and a running Todu daemon:
-
-```sh
-npm ci
-npm run build
-# Test the helper from inside a registered Git checkout:
-"$PWD/packages/herdr-todu/dist/index.js" tasks
-
-# Validate the mod without installing it or changing your layout:
-herdr-app check "$PWD/packages/herdr-todu/mod"
-```
-
-To opt in, expose the built helper on Herdr's PATH and install the mod under your Herdr app home. For the default local setup:
+You need Herdr Desktop, Node.js 24+ with npm, Git, and a running Todu daemon on a supported Unix host. To follow a repository automatically, it must be registered with Todu. Installing this panel does not install a daemon service, start a daemon, or register a project.
 
 ```sh
-mkdir -p "$HOME/.local/bin" "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods"
-ln -s "$PWD/packages/herdr-todu/dist/index.js" "$HOME/.local/bin/herdr-todu"
-cp -R packages/herdr-todu/mod "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/herdr-todu"
+npm install -g @todu/herdr-todu
+herdr-todu install-mod
 ```
 
-Use an unused mod destination; the helper symlink needs this built checkout to stay in place. From the project terminal, open a split with:
+Run this as the user who runs Herdr. The installer writes the panel into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/herdr-todu` and records the installed helper and Node executable so the local GUI does not need your interactive shell's PATH. It does not modify your layout, keybindings or other mods. If migrating from the manual preview, move the old mod directory aside and retire its old helper launcher first; the installer will not overwrite an unmanaged mod. Use `command -v herdr-todu` to check which helper your shell is invoking.
+
+From a terminal in the registered project inside Herdr, open the panel:
 
 ```sh
 herdr-app do pane.split --direction right --mod herdr-todu
 ```
 
-If several terminals are present and the mod does not yet know which folder to use, focus the desired terminal once. For a remote space the helper, Git and the daemon must be available on that machine; the panel does not fall back to local data. Close the mod pane to dismiss it.
+The pane title should show the project's name. If several terminals are present, focus the project's terminal once. To diagnose a connection or binding problem, run `herdr-todu tasks` in that terminal. Remote spaces run the helper on the **remote machine**: install the npm package there too and ensure Herdr's remote environment can find Node, Git, and `herdr-todu` on PATH and reach that machine's daemon.
+
+## Update
+
+```sh
+npm install -g @todu/herdr-todu@latest
+herdr-todu install-mod
+```
+
+Close and reopen the panel. Repeat the install commands if you change your Node version manager's active installation or move your npm global prefix. No source checkout, build, or custom launcher is needed.
 
 ## How it works
 

@@ -1,7 +1,12 @@
 {
   "name": "@todu/herdr-todu",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Herdr Desktop task panel for Todu",
+  "files": ["dist/*.js", "mod/main.js", "mod/context.js", "mod/runtime.js", "mod/mod.json"],
+  "engines": { "node": ">=24" },
+  "license": "MIT",
+  "publishConfig": { "access": "public" },
+  "repository": { "type": "git", "url": "https://github.com/evcraddock/todu.git", "directory": "packages/herdr-todu" },
   "type": "module",
   "bin": {
     "herdr-todu": "dist/index.js"
@@ -10,7 +15,7 @@
     "build": "tsc -p tsconfig.json && chmod +x dist/index.js"
   },
   "dependencies": {
-    "@todu/cli": "*",
-    "@todu/core": "*"
+    "@todu/cli": "0.25.2",
+    "@todu/core": "^0.28.0"
   }
 }
