@@ -13,7 +13,7 @@ export async function installMod(
   const mods = resolve(home, "mods");
   const target = join(mods, "herdr-todu");
   await mkdir(mods, { recursive: true });
-  const stage = await mkdtemp(join(resolve(home), ".herdr-todu-"));
+  const stage = await mkdtemp(join(mods, ".herdr-todu-"));
   try {
     for (const file of assets)
       await copyFile(new URL(`../mod/${file}`, import.meta.url), join(stage, file));
