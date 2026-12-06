@@ -28,7 +28,7 @@ export INTERACT=~/.pi/agent/skills/electron-testing/scripts/interact.js
 Some lifecycle features are main process only and not testable via CDP:
 - **Tray icon/menu** — requires OS-level interaction
 - **Close → minimize to tray** — `BrowserWindow.hide()` happens in main process
-- **Ctrl+Shift+T global shortcut** — registered via `globalShortcut`, not renderer
+- **System-wide shortcuts** — [check that the focused app keeps Command/Ctrl+Shift+T](keyboard-shortcuts.md#4-todu-does-not-claim-the-system-wide-showhide-shortcut)
 - **App quit** — terminates the process
 
 These features require manual testing or Electron-specific test tooling.
