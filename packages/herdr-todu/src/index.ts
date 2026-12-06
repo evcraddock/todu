@@ -7,6 +7,7 @@ import {
 } from "@todu/cli/dist/daemon-command-client.js";
 import { createDaemonTransportClient } from "@todu/cli/dist/daemon-transport.js";
 import { isTaskPriority, isTaskStatus } from "@todu/core";
+import { installMod } from "./install-mod.js";
 import { editTask, listProjects, panelData } from "./panel-data.js";
 import { repositoryAt } from "./repository.js";
 
@@ -22,6 +23,15 @@ async function main() {
       priority: { type: "string" },
     },
   });
+  if (cmd === "install-mod") {
+    if (
+      id !== undefined ||
+      rest.length ||
+      Object.values({ status, priority, project }).some((v) => v !== undefined)
+    )
+      throw new Error("Usage: herdr-todu install-mod");
+    return { installed: await installMod() };
+  }
   if (status !== undefined && status !== "all" && !isTaskStatus(status))
     throw new Error("Invalid status filter.");
   if (priority !== undefined && !isTaskPriority(priority))

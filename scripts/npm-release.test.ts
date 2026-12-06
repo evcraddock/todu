@@ -34,7 +34,7 @@ describe("npm trusted publishing", () => {
     expect(manifest.scripts["release-packages"]).toBe("npm run build && changeset publish");
   });
 
-  it.each(["core", "engine", "daemon", "cli", "tui", "recurring-worker"])(
+  it.each(["core", "engine", "daemon", "cli", "tui", "recurring-worker", "herdr-todu"])(
     "matches the trusted GitHub repository for @todu/%s",
     (packageName) => {
       const manifest = JSON.parse(

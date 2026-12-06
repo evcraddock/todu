@@ -57,7 +57,9 @@ When the locally-created version PR lands on `main`, the `NPM Release` workflow 
 
 The `release` job uses GitHub OIDC (`id-token: write`) instead of a long-lived npm token. Its existing Node 24 runtime supplies an npm CLI compatible with trusted publishing; npm requires version 11.5.1 or later and Node 22.14.0 or later. Keep publishing on GitHub-hosted runners. Changesets delegates publication to `npm publish`, which exchanges the job's OIDC identity for short-lived package publishing credentials. Public package releases from this public repository also receive npm provenance automatically.
 
-Configure a trusted publisher separately in the npm package settings for each published workspace: `@todu/core`, `@todu/engine`, `@todu/daemon`, `@todu/cli`, `@todu/tui`, and `@todu/recurring-worker`. Select **GitHub Actions** and enter:
+The first `@todu/herdr-todu` release needs its own npm publication authorization; other packages' trusted connections do not cover it. For a new package, arrange first publication with a scope maintainer and configure trusted publishing for subsequent releases. Do not trigger an unapproved publish or add a fallback token.
+
+Configure a trusted publisher separately in the npm package settings for each published workspace: `@todu/core`, `@todu/engine`, `@todu/daemon`, `@todu/cli`, `@todu/tui`, `@todu/recurring-worker`, and `@todu/herdr-todu`. Select **GitHub Actions** and enter:
 
 | Field | Value |
 |-------|-------|
@@ -98,7 +100,7 @@ To recover a failed release:
 
 Record the successful workflow URL and registry results in the task handoff. A saved npm connection, successful build, or local regression test does not prove publication succeeded.
 
-OIDC credentials need no periodic token rotation. Audit the six package connections when changing repository ownership, workflow filenames, runners, or deployment environments. A connection's provider and required identity fields cannot be changed after creation; replacing one requires an explicitly approved removal and recreation. If an OIDC release fails, compare these settings first rather than adding a broad token or weakening 2FA.
+OIDC credentials need no periodic token rotation. Audit the package connections when changing repository ownership, workflow filenames, runners, or deployment environments. A connection's provider and required identity fields cannot be changed after creation; replacing one requires an explicitly approved removal and recreation. If an OIDC release fails, compare these settings first rather than adding a broad token or weakening 2FA.
 
 See [npm trusted-publishing documentation](https://docs.npmjs.com/trusted-publishers/) for requirements and troubleshooting.
 
