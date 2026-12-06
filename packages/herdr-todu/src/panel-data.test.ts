@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { panelData } from "./panel-data.js";
+import { editTask, listProjects, panelData } from "./panel-data.js";
 
 const repo = { provider: "github", targetRef: "example/app" };
 const binding = { ...repo, projectId: "p", targetKind: "repository", enabled: false };
@@ -9,7 +9,7 @@ function fixture(rows: Record<string, unknown>) {
     return rows[method] as T;
   });
 }
-describe("read-only Todu panel", () => {
+describe("Todu panel", () => {
   it("uses the unique repository binding, even when sync is disabled", async () => {
     const rpc = fixture({
       "integration.list": [
@@ -19,17 +19,70 @@ describe("read-only Todu panel", () => {
       ],
       "project.get": { name: "Custom name" },
       "task.list": [
-        { id: "a", title: "Alpha", status: "active" },
-        { id: "b", title: "Beta", status: "inprogress" },
+        { id: "a", title: "Alpha", status: "active", priority: "medium" },
+        { id: "b", title: "Beta", status: "inprogress", priority: "high" },
       ],
     });
     expect(await panelData(repo, rpc)).toMatchObject({
       project: "Custom name",
-      tasks: [{ id: "b" }, { id: "a" }],
+      tasks: [
+        { id: "b", priority: "high" },
+        { id: "a", priority: "medium" },
+      ],
     });
     expect(rpc).toHaveBeenCalledWith("task.list", {
       filter: { projectId: "p", status: ["active", "inprogress", "waiting"] },
     });
+  });
+  it("combines status and priority without losing the project scope", async () => {
+    const rpc = fixture({
+      "integration.list": [binding],
+      "project.get": { name: "App" },
+      "task.list": [],
+    });
+    await panelData(repo, rpc, undefined, { status: "done", priority: "high" });
+    expect(rpc).toHaveBeenCalledWith("task.list", {
+      filter: { projectId: "p", status: "done", priority: "high" },
+    });
+    await panelData(repo, rpc, undefined, { status: "all", priority: "low" });
+    expect(rpc).toHaveBeenCalledWith("task.list", { filter: { projectId: "p", priority: "low" } });
+  });
+  it("lists projects by name and scopes explicit selections independently of the repository", async () => {
+    const rpc = fixture({
+      "project.list": [
+        { id: "b", name: "Zed" },
+        { id: "a", name: "Alpha" },
+      ],
+      "project.get": { name: "Zed" },
+      "task.list": [],
+      "task.get": { projectId: "a" },
+    });
+    expect(await listProjects(rpc)).toMatchObject({ projects: [{ id: "a" }, { id: "b" }] });
+    await panelData({ projectId: "b" }, rpc);
+    expect(rpc).toHaveBeenCalledWith("task.list", {
+      filter: { projectId: "b", status: ["active", "inprogress", "waiting"] },
+    });
+    await expect(panelData({ projectId: "b" }, rpc, "other")).rejects.toThrow("no longer belongs");
+  });
+  it.each([{ status: "done" } as const, { priority: "low" } as const])(
+    "writes only the chosen task field: %o",
+    async (edit) => {
+      const rpc = fixture({
+        "task.get": { projectId: "p" },
+        "task.update": { id: "t", status: "done", priority: "low" },
+      });
+      expect(await editTask(rpc, "p", "t", edit)).toEqual({
+        id: "t",
+        status: "done",
+        priority: "low",
+      });
+      expect(rpc).toHaveBeenCalledWith("task.update", { id: "t", input: edit });
+    },
+  );
+  it("does not write when the task is outside the displayed project", async () => {
+    const rpc = fixture({ "task.get": { projectId: "other" } });
+    await expect(editTask(rpc, "p", "t", { status: "done" })).rejects.toThrow("no longer belongs");
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
   it("reports missing and ambiguous bindings without reading any project", async () => {
     await expect(panelData(repo, fixture({ "integration.list": [] }))).rejects.toThrow(
@@ -42,14 +95,17 @@ describe("read-only Todu panel", () => {
   it("reads the selected task and its comments with authors and timestamps", async () => {
     const rpc = fixture({
       "integration.list": [binding],
-      "task.get": { projectId: "p", title: "One", description: "Body" },
+      "project.get": { name: "Custom name" },
+      "task.get": { projectId: "p", title: "One", description: "Body", priority: "low" },
       "note.list": [
         { author: "Old", authorActorId: "alice", createdAt: "2026-01-01", content: "Discussion" },
       ],
       "actor.list": [{ id: "alice", displayName: "Alice" }],
     });
     expect(await panelData(repo, rpc, "task-1")).toMatchObject({
+      project: "Custom name",
       description: "Body",
+      priority: "low",
       comments: [{ author: "Alice", createdAt: "2026-01-01", content: "Discussion" }],
     });
     expect(rpc).toHaveBeenCalledWith("note.list", {

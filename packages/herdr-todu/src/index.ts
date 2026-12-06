@@ -1,33 +1,65 @@
 #!/usr/bin/env node
+import { parseArgs } from "node:util";
 import { getConfigPath, loadConfig, resolveDataDir } from "@todu/cli/dist/config.js";
 import {
   formatDaemonCommandError,
   resolveDaemonSocketPath,
 } from "@todu/cli/dist/daemon-command-client.js";
 import { createDaemonTransportClient } from "@todu/cli/dist/daemon-transport.js";
-import { panelData } from "./panel-data.js";
+import { isTaskPriority, isTaskStatus } from "@todu/core";
+import { editTask, listProjects, panelData } from "./panel-data.js";
 import { repositoryAt } from "./repository.js";
 
 async function main() {
-  const [cmd, id, ...rest] = process.argv.slice(2);
-  if (!((cmd === "tasks" && !id) || (cmd === "detail" && id)) || rest.length) {
+  const {
+    positionals: [cmd, id, ...rest],
+    values: { status, priority, project },
+  } = parseArgs({
+    allowPositionals: true,
+    options: {
+      project: { type: "string" },
+      status: { type: "string" },
+      priority: { type: "string" },
+    },
+  });
+  if (status !== undefined && status !== "all" && !isTaskStatus(status))
+    throw new Error("Invalid status filter.");
+  if (priority !== undefined && !isTaskPriority(priority))
+    throw new Error("Invalid priority filter.");
+  if (
+    !(
+      (cmd === "projects" && !id && !status && !priority && !project) ||
+      (cmd === "update" &&
+        id &&
+        project &&
+        ((status && status !== "all" && priority === undefined) ||
+          (priority && status === undefined))) ||
+      (cmd === "tasks" && id === undefined) ||
+      (cmd === "detail" && id && status === undefined && priority === undefined)
+    ) ||
+    rest.length
+  ) {
     throw new Error(
-      "Usage: herdr-todu tasks | herdr-todu detail TASK_ID (run inside the repository)",
+      "Usage: herdr-todu projects | tasks [--project ID] [--status STATUS] [--priority PRIORITY] | detail TASK_ID [--project ID] | update TASK_ID --project ID (--status STATUS | --priority PRIORITY)",
     );
   }
-  const repo = await repositoryAt(process.cwd());
   const config = getConfigPath();
   const socketPath = resolveDaemonSocketPath(resolveDataDir(config, loadConfig(config)));
   const client = createDaemonTransportClient({ socketPath });
-  return panelData(
-    repo,
-    async <T>(method: string, params?: Record<string, unknown>) => {
-      const result = await client.request<T>(method, params);
-      if (!result.ok) throw new Error(formatDaemonCommandError(result.error));
-      return result.value;
-    },
-    id,
-  );
+  const request = async <T>(method: string, params?: Record<string, unknown>) => {
+    const result = await client.request<T>(method, params);
+    if (!result.ok) throw new Error(formatDaemonCommandError(result.error));
+    return result.value;
+  };
+  if (cmd === "update") {
+    if (id && project && status && isTaskStatus(status))
+      return editTask(request, project, id, { status });
+    if (id && project && priority) return editTask(request, project, id, { priority });
+    throw new Error("Choose one task status or priority.");
+  }
+  if (cmd === "projects") return listProjects(request);
+  const scope = project ? { projectId: project } : await repositoryAt(process.cwd());
+  return panelData(scope, request, id, { status, priority });
 }
 
 main()

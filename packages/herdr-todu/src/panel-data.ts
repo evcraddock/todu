@@ -1,12 +1,27 @@
-import type { Actor, IntegrationBinding, Note, Project, Task, TaskWithDetail } from "@todu/core";
+import type {
+  Actor,
+  IntegrationBinding,
+  Note,
+  Project,
+  Task,
+  TaskPriority,
+  TaskStatus,
+  TaskWithDetail,
+} from "@todu/core";
 
 type Request = <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
 
-export async function panelData(
-  repo: { provider: string; targetRef: string },
-  request: Request,
-  taskId?: string,
-) {
+export async function listProjects(request: Request) {
+  const projects = await request<Project[]>("project.list", {});
+  return {
+    projects: projects
+      .map(({ id, name, status }) => ({ id, name, status }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+type Repository = { provider: string; targetRef: string };
+async function projectForRepo(repo: Repository, request: Request) {
   const bindings = await request<IntegrationBinding[]>("integration.list", {
     filter: { provider: repo.provider },
   });
@@ -19,23 +34,48 @@ export async function panelData(
   if (!matches.length)
     throw new Error(`No Todu project registered for ${repo.provider}:${repo.targetRef}.`);
   if (matches.length !== 1) throw new Error(`Multiple Todu bindings match ${repo.targetRef}.`);
-  const projectId = matches[0].projectId;
+  return matches[0].projectId;
+}
+
+export type TaskEdit =
+  | { status: TaskStatus; priority?: never }
+  | { priority: TaskPriority; status?: never };
+
+export async function editTask(request: Request, projectId: string, id: string, edit: TaskEdit) {
+  const task = await request<TaskWithDetail>("task.get", { id });
+  if (task.projectId !== projectId) throw new Error("Task no longer belongs to this project.");
+  const updated = await request<Task>("task.update", { id, input: edit });
+  return { id: updated.id, status: updated.status, priority: updated.priority };
+}
+
+export async function panelData(
+  scope: Repository | { projectId: string },
+  request: Request,
+  taskId?: string,
+  filters: { status?: TaskStatus | "all"; priority?: TaskPriority } = {},
+) {
+  const projectId = "projectId" in scope ? scope.projectId : await projectForRepo(scope, request);
   if (taskId) {
     const task = await request<TaskWithDetail>("task.get", { id: taskId });
     if (task.projectId !== projectId) throw new Error("Task no longer belongs to this project.");
-    const [notes, actors] = await Promise.all([
+    const [project, notes, actors] = await Promise.all([
+      request<Project>("project.get", { id: projectId }),
       request<Note[]>("note.list", { filter: { entityType: "task", entityId: taskId } }),
       request<Actor[]>("actor.list"),
     ]);
     const names = new Map(actors.map((a) => [a.id, a.displayName]));
     return {
+      projectId,
+      project: project.name,
       title: task.title,
       status: task.status,
+      priority: task.priority,
       description: task.description ?? "",
       approval: task.descriptionApproval?.state,
       comments: notes
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         .map((n) => ({
+          id: n.id,
           author:
             (n.authorActorId && names.get(n.authorActorId)) ||
             n.author ||
@@ -50,7 +90,13 @@ export async function panelData(
   const [project, tasks] = await Promise.all([
     request<Project>("project.get", { id: projectId }),
     request<Task[]>("task.list", {
-      filter: { projectId, status: ["active", "inprogress", "waiting"] },
+      filter: {
+        projectId,
+        ...(filters.status === "all"
+          ? {}
+          : { status: filters.status ?? ["active", "inprogress", "waiting"] }),
+        ...(filters.priority && { priority: filters.priority }),
+      },
     }),
   ]);
   return {
@@ -61,6 +107,6 @@ export async function panelData(
           Number(b.status === "inprogress") - Number(a.status === "inprogress") ||
           a.title.localeCompare(b.title),
       )
-      .map(({ id, title, status }) => ({ id, title, status })),
+      .map(({ id, title, status, priority }) => ({ id, title, status, priority })),
   };
 }
