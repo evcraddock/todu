@@ -23,7 +23,6 @@ import { registerIpcHandlers } from "./ipc.js";
 import { registerOAuthIpc, unregisterOAuthIpc } from "./oauth.js";
 
 import { registerSettingsIpc, unregisterSettingsIpc } from "./settings.js";
-import { registerGlobalShortcuts, unregisterGlobalShortcuts } from "./shortcuts.js";
 import { destroyTray, setupTray } from "./tray.js";
 import { createWindow, restoreWindowState, saveWindowState } from "./window.js";
 
@@ -152,9 +151,6 @@ async function init(): Promise<void> {
   // Set up system tray
   setupTray(daemonTodu, getMainWindow, () => showWindowWithAction("new-task"));
 
-  // Register global shortcuts
-  registerGlobalShortcuts(getMainWindow);
-
   // Save window state on move/resize
   mainWindow.on("resize", () => {
     if (mainWindow) saveWindowState(mainWindow);
@@ -193,7 +189,6 @@ app.on("before-quit", () => {
 });
 
 app.on("window-all-closed", async () => {
-  unregisterGlobalShortcuts();
   destroyTray();
   teardownAgent();
 
@@ -206,7 +201,6 @@ app.on("window-all-closed", async () => {
 });
 
 app.on("will-quit", () => {
-  unregisterGlobalShortcuts();
   destroyTray();
 });
 

@@ -89,6 +89,12 @@ NODE_PATH=$NODE_PATH node $INTERACT text --selector ".dialog-title"
 NODE_PATH=$NODE_PATH node $INTERACT click ".dialog-actions .btn-secondary"
 ```
 
+## 4. Todu Does Not Claim the System-Wide Show/Hide Shortcut
+
+With only the build under test running (quit any older Todu desktop instance), switch to another app. On macOS, for example, close a disposable browser tab and press **Command+Shift+T** in the browser. On Linux, use **Ctrl+Shift+T** instead.
+
+**Expected:** The browser reopens its tab and keeps focus. Todu does not show or hide its window. Its existing tray menu can still show the window.
+
 ## Teardown
 
 ```bash
