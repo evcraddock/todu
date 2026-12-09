@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type {
   Actor,
   IntegrationBinding,
@@ -10,6 +11,7 @@ import type {
 } from "@todu/core";
 
 import { isValidStatusTransition, TASK_STATUSES } from "@todu/core";
+import { repositoryAt } from "./repository.js";
 
 function statusChoices(from: TaskStatus) {
   return TASK_STATUSES.filter((to) => isValidStatusTransition(from, to));
@@ -26,8 +28,15 @@ export async function listProjects(request: Request) {
   };
 }
 
-type Repository = { provider: string; targetRef: string };
-async function projectForRepo(repo: Repository, request: Request) {
+async function projectForFolder(cwd: string, request: Request) {
+  const name = basename(cwd);
+  const projects = await request<Project[]>("project.list", {});
+  const named = projects.filter((project) => project.name === name);
+  if (named.length === 1) return named[0].id;
+  if (named.length > 1)
+    throw new Error(`Multiple Todu projects are named "${name}". Choose one in Projects.`);
+
+  const repo = await repositoryAt(cwd);
   const bindings = await request<IntegrationBinding[]>("integration.list", {
     filter: { provider: repo.provider },
   });
@@ -60,12 +69,13 @@ export async function editTask(request: Request, projectId: string, id: string, 
 }
 
 export async function panelData(
-  scope: Repository | { projectId: string },
+  scope: { cwd: string } | { projectId: string },
   request: Request,
   taskId?: string,
   filters: { status?: TaskStatus | "all"; priority?: TaskPriority } = {},
 ) {
-  const projectId = "projectId" in scope ? scope.projectId : await projectForRepo(scope, request);
+  const projectId =
+    "projectId" in scope ? scope.projectId : await projectForFolder(scope.cwd, request);
   if (taskId) {
     const task = await request<TaskWithDetail>("task.get", { id: taskId });
     if (task.projectId !== projectId) throw new Error("Task no longer belongs to this project.");
