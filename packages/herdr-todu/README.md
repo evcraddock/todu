@@ -23,7 +23,7 @@ From a terminal in the project folder inside Herdr, open the panel:
 herdr-app do pane.split --direction right --mod herdr-todu
 ```
 
-The pane title should show the project's name. If several terminals are present, focus the project's terminal once. To diagnose a connection or binding problem, run `herdr-todu tasks` in that terminal. Remote spaces run the helper on the **remote machine**: install the npm package there too and ensure Herdr's remote environment can find Node, Git, and `herdr-todu` on PATH and reach that machine's daemon.
+The pane title should show the project's name. If several terminals are present, focus the project's terminal once. To diagnose a connection or binding problem, run `herdr-todu tasks` in that terminal. Remote spaces run the helper on the **remote machine**: install the npm package there too and ensure Herdr's remote environment can find Node and `herdr-todu` on PATH and reach that machine's daemon. Git is needed on the remote host only for the repository-binding fallback.
 
 ## Update
 

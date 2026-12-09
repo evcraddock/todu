@@ -21,9 +21,20 @@ type Request = <T>(method: string, params?: Record<string, unknown>) => Promise<
 
 export async function listProjects(request: Request) {
   const projects = await request<Project[]>("project.list", {});
+  const seen = new Set<string>();
+  const duplicateNames = new Set<string>();
+  for (const { name } of projects) {
+    if (seen.has(name)) duplicateNames.add(name);
+    seen.add(name);
+  }
   return {
     projects: projects
-      .map(({ id, name, status }) => ({ id, name, status }))
+      .map(({ id, name, status }) => ({
+        id,
+        name,
+        status,
+        label: duplicateNames.has(name) ? `${name} · ${id}` : name,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

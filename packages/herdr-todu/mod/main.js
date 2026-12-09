@@ -234,7 +234,7 @@ export default class ToduPanel extends View {
     if (!location || this.error || !data) {
       rows.push(div().child(!location ? "Focus a terminal in the project folder." : this.error || "Loading…"));
     } else if (this.picking) {
-      items.forEach((p, i) => rows.push(button(`project-${p.id ?? "folder"}`, p.name, c => open(i, c))
+      items.forEach((p, i) => rows.push(button(`project-${p.id ?? "folder"}`, p.label ?? p.name, c => open(i, c))
         .when(i === cursor, el => el.bg(theme().selected))));
     } else if (this.taskId) {
       rows.push(div().font_semibold().child(data.title), div().text_color(theme().muted).child(this.taskId));

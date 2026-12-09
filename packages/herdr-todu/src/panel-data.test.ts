@@ -83,6 +83,20 @@ describe("Todu panel", () => {
     await panelData(explicit, rpc, undefined, { status: "all", priority: "low" });
     expect(rpc).toHaveBeenCalledWith("task.list", { filter: { projectId: "p", priority: "low" } });
   });
+  it("distinguishes duplicate project names in the picker without changing their IDs", async () => {
+    const rpc = fixture({
+      "project.list": [
+        { id: "x", name: "App" },
+        { id: "y", name: "App" },
+        { id: "z", name: "Other" },
+      ],
+    });
+    expect((await listProjects(rpc)).projects).toMatchObject([
+      { id: "x", label: "App · x" },
+      { id: "y", label: "App · y" },
+      { id: "z", label: "Other" },
+    ]);
+  });
   it("lists projects by name and scopes explicit selections independently of the repository", async () => {
     const rpc = fixture({
       "project.list": [
