@@ -17,7 +17,7 @@ Dir.mktmpdir do |dir|
     ci = '.github/workflows/ci.yml'
     src = 'packages/herdr-todu/mod/main.js'
     note = '.changeset/release.md'
-    workflow = { 'jobs' => { 'desktop' => { 'runs-on' => 'matrix.os', 'strategy' => { 'matrix' => { 'include' => [{ 'os' => 'macos-15', 'arch' => 'arm64' }] } }, 'steps' => ['build'] } } }.to_yaml
+    workflow = { 'jobs' => { 'check' => { 'steps' => [{ 'name' => 'Build', 'run' => 'make all' }] }, 'desktop' => { 'runs-on' => 'matrix.os', 'strategy' => { 'matrix' => { 'include' => [{ 'os' => 'macos-15', 'arch' => 'arm64' }] } }, 'steps' => ['build'] } } }.to_yaml
     base = tree({ ci => workflow, src => 'original', 'packages/core/shared' => 'original' })
     cases = [
       [true, { src => 'new' }],
@@ -25,6 +25,8 @@ Dir.mktmpdir do |dir|
       [false, { src => 'new', 'packages/core/shared' => nil }],
       [false, { src => 'new', ci => workflow.sub('macos-15', 'macos-other') }],
       [false, { src => 'new', ci => workflow.sub('build', 'different-step') }],
+      [false, { src => 'new', ci => workflow.sub('make all', 'make something-else') }],
+      [false, { src => 'new', ci => workflow.sub('strategy:', 'old-strategy:') }],
       [true, { note => "---\n'@todu/herdr-todu': patch\n---\nHerdr fix.\n" }],
       [false, { src => 'new', note => "---\n'@todu/herdr-todu': patch\n'@todu/core': patch\n---\nShared.\n" }],
     ]
