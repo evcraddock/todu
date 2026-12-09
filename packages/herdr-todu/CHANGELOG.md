@@ -1,5 +1,11 @@
 # @todu/herdr-todu
 
+## 0.1.1
+
+### Patch Changes
+
+- When following the current folder, prefer a unique matching project name before falling back to the Git binding. Explicit project selections are unchanged; the project picker now distinguishes duplicate names by ID.
+
 ## 0.1.0
 
 ### Minor Changes
