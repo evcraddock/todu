@@ -76,7 +76,7 @@ Task: #<task-id>
 
 After implementation is complete, follow this sequence in order:
 
-1. Run local checks with `make pre-pr` and fix all failures.
+1. For Herdr-only changes, run `bash .github/scripts/check-herdr.sh`: lint, build, package tests and npm pack, without Electron or desktop packaging. For mixed/shared changes use `make pre-pr`. Fix all failures.
 2. Commit changes.
 3. Push branch and open/update PR.
 4. Wait for CI to finish and pass before requesting review.
@@ -100,7 +100,9 @@ PR Pipeline Status
 
 ## Test builds
 
-Both Vitest configurations build the workspace once in global setup before test workers start. CLI tests use those compiled artifacts instead of rebuilding from each test file. This also applies to filtered test runs and rebuilds before watch-mode reruns. A build failure stops the run before tests execute.
+Herdr-only CI uses an isolated npm installation of the panel. Both native desktop jobs are skipped before runner allocation. A change to shared runtime/build inputs still takes the full path. Manual CI dispatch also takes the full path.
+
+Both workspace Vitest configurations build the workspace once in global setup before test workers start. CLI tests use those compiled artifacts instead of rebuilding from each test file. This also applies to filtered test runs and rebuilds before watch-mode reruns. A build failure stops the run before tests execute.
 
 The full suite uses half the available workers to leave capacity for child CLI and daemon processes. Command suites that launch multiple CLI subprocesses have a 30-second test budget; ordinary unit-test limits remain unchanged.
 
