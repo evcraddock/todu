@@ -95,7 +95,7 @@ Compatibility guidance:
 
 ### Herdr Desktop panel
 
-Install with `npm install -g @todu/herdr-todu` and run `herdr-todu install-mod`. From a registered project's terminal in Herdr, run `herdr-app do pane.split --direction right --mod herdr-todu`. See the [Herdr panel guide](packages/herdr-todu/README.md#install-and-open) for prerequisites, updates, and remote spaces.
+Install with `npm install -g @todu/herdr-todu` and run `herdr-todu install-mod`. From the project folder’s terminal in Herdr, run `herdr-app do pane.split --direction right --mod herdr-todu`. See the [Herdr panel guide](packages/herdr-todu/README.md#install-and-open) for prerequisites, updates, and remote spaces.
 
 ### Terminal UI app (early standalone package)
 

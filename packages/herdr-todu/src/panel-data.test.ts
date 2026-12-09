@@ -1,7 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { editTask, listProjects, panelData } from "./panel-data.js";
 
-const repo = { provider: "github", targetRef: "example/app" };
+import { repositoryAt } from "./repository.js";
+
+vi.mock("./repository.js", () => ({ repositoryAt: vi.fn() }));
+const repo = { provider: "github", targetRef: "itscratic/drewcraddock-website" };
+const folder = { cwd: "/work/drewcraddock.com" };
+const explicit = { projectId: "p" };
+beforeEach(() => {
+  vi.mocked(repositoryAt).mockReset().mockResolvedValue(repo);
+});
 const binding = { ...repo, projectId: "p", targetKind: "repository", enabled: false };
 function fixture(rows: Record<string, unknown>) {
   return vi.fn(async <T>(method: string, _params?: Record<string, unknown>) => {
@@ -10,8 +18,36 @@ function fixture(rows: Record<string, unknown>) {
   });
 }
 describe("Todu panel", () => {
-  it("uses the unique repository binding, even when sync is disabled", async () => {
+  it("selects the folder's project without consulting Git or a conflicting binding", async () => {
     const rpc = fixture({
+      "project.list": [
+        { id: "from-folder", name: "drewcraddock.com" },
+        { id: "p", name: "drewcraddock-website" },
+      ],
+      "integration.list": [binding],
+      "project.get": { name: "drewcraddock.com" },
+      "task.list": [{ id: "folder-task", title: "Folder task" }],
+    });
+    expect(await panelData(folder, rpc)).toMatchObject({
+      project: "drewcraddock.com",
+      tasks: [{ id: "folder-task" }],
+    });
+    expect(rpc).toHaveBeenCalledWith("task.list", {
+      filter: { projectId: "from-folder", status: ["active", "inprogress", "waiting"] },
+    });
+    expect(repositoryAt).not.toHaveBeenCalled();
+  });
+  it("does not guess when multiple projects share the folder name", async () => {
+    const rpc = fixture({
+      "project.list": ["p", "q"].map((id) => ({ id, name: "drewcraddock.com" })),
+    });
+    await expect(panelData(folder, rpc)).rejects.toThrow("Multiple Todu projects");
+    expect(repositoryAt).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+  it("falls back to the unique repository binding on a folder miss, even when sync is disabled", async () => {
+    const rpc = fixture({
+      "project.list": [],
       "integration.list": [
         binding,
         { ...binding, targetKind: "other" },
@@ -23,7 +59,7 @@ describe("Todu panel", () => {
         { id: "b", title: "Beta", status: "inprogress", priority: "high" },
       ],
     });
-    expect(await panelData(repo, rpc)).toMatchObject({
+    expect(await panelData(folder, rpc)).toMatchObject({
       project: "Custom name",
       tasks: [
         { id: "b", priority: "high" },
@@ -40,12 +76,26 @@ describe("Todu panel", () => {
       "project.get": { name: "App" },
       "task.list": [],
     });
-    await panelData(repo, rpc, undefined, { status: "done", priority: "high" });
+    await panelData(explicit, rpc, undefined, { status: "done", priority: "high" });
     expect(rpc).toHaveBeenCalledWith("task.list", {
       filter: { projectId: "p", status: "done", priority: "high" },
     });
-    await panelData(repo, rpc, undefined, { status: "all", priority: "low" });
+    await panelData(explicit, rpc, undefined, { status: "all", priority: "low" });
     expect(rpc).toHaveBeenCalledWith("task.list", { filter: { projectId: "p", priority: "low" } });
+  });
+  it("distinguishes duplicate project names in the picker without changing their IDs", async () => {
+    const rpc = fixture({
+      "project.list": [
+        { id: "x", name: "App" },
+        { id: "y", name: "App" },
+        { id: "z", name: "Other" },
+      ],
+    });
+    expect((await listProjects(rpc)).projects).toMatchObject([
+      { id: "x", label: "App · x" },
+      { id: "y", label: "App · y" },
+      { id: "z", label: "Other" },
+    ]);
   });
   it("lists projects by name and scopes explicit selections independently of the repository", async () => {
     const rpc = fixture({
@@ -58,7 +108,10 @@ describe("Todu panel", () => {
       "task.get": { projectId: "a" },
     });
     expect(await listProjects(rpc)).toMatchObject({ projects: [{ id: "a" }, { id: "b" }] });
+    rpc.mockClear();
     await panelData({ projectId: "b" }, rpc);
+    expect(rpc).not.toHaveBeenCalledWith("project.list", {});
+    expect(repositoryAt).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledWith("task.list", {
       filter: { projectId: "b", status: ["active", "inprogress", "waiting"] },
     });
@@ -86,11 +139,11 @@ describe("Todu panel", () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
   it("reports missing and ambiguous bindings without reading any project", async () => {
-    await expect(panelData(repo, fixture({ "integration.list": [] }))).rejects.toThrow(
-      "No Todu project registered",
-    );
     await expect(
-      panelData(repo, fixture({ "integration.list": [binding, binding] })),
+      panelData(folder, fixture({ "project.list": [], "integration.list": [] })),
+    ).rejects.toThrow("No Todu project registered");
+    await expect(
+      panelData(folder, fixture({ "project.list": [], "integration.list": [binding, binding] })),
     ).rejects.toThrow("Multiple Todu bindings");
   });
   it("reads the selected task and its comments with authors and timestamps", async () => {
@@ -109,7 +162,7 @@ describe("Todu panel", () => {
       ],
       "actor.list": [{ id: "alice", displayName: "Alice" }],
     });
-    expect(await panelData(repo, rpc, "task-1")).toMatchObject({
+    expect(await panelData(explicit, rpc, "task-1")).toMatchObject({
       project: "Custom name",
       description: "Body",
       statusChoices: ["active", "canceled"],
@@ -122,11 +175,7 @@ describe("Todu panel", () => {
   });
   it("does not return details for a selection moved to a different project", async () => {
     await expect(
-      panelData(
-        repo,
-        fixture({ "integration.list": [binding], "task.get": { projectId: "other" } }),
-        "t",
-      ),
+      panelData(explicit, fixture({ "task.get": { projectId: "other" } }), "t"),
     ).rejects.toThrow("no longer belongs");
   });
 });

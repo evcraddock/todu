@@ -9,7 +9,6 @@ import { createDaemonTransportClient } from "@todu/cli/dist/daemon-transport.js"
 import { isTaskPriority, isTaskStatus } from "@todu/core";
 import { installMod } from "./install-mod.js";
 import { editTask, listProjects, panelData } from "./panel-data.js";
-import { repositoryAt } from "./repository.js";
 
 async function main() {
   const {
@@ -68,7 +67,7 @@ async function main() {
     throw new Error("Choose one task status or priority.");
   }
   if (cmd === "projects") return listProjects(request);
-  const scope = project ? { projectId: project } : await repositoryAt(process.cwd());
+  const scope = project ? { projectId: project } : { cwd: process.cwd() };
   return panelData(scope, request, id, { status, priority });
 }
 

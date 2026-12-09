@@ -15,10 +15,25 @@ jobs:
   check:
     name: Lint, Test, Build
     runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.scope.outputs.value }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Select checks from the complete change
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then BASE=$(git merge-base "$BASE" "$HEAD"); fi
+          scope=$(ruby .github/scripts/herdr-scope.rb "$BASE" "$HEAD")
+          echo "value=$scope" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node
         uses: actions/setup-node@v6.4.0
@@ -26,19 +41,28 @@ jobs:
           node-version: "24"
           cache: "npm"
 
+      - name: Check Herdr package only
+        if: steps.scope.outputs.value == 'herdr'
+        run: bash .github/scripts/check-herdr.sh
+
       - name: Install dependencies
+        if: steps.scope.outputs.value != 'herdr'
         run: npm ci
 
       - name: Prepare Electron binary
+        if: steps.scope.outputs.value != 'herdr'
         run: node scripts/install-electron-binary.mjs
 
       - name: Check (lint + format + typecheck)
+        if: steps.scope.outputs.value != 'herdr'
         run: make check-ci
 
       - name: Build
+        if: steps.scope.outputs.value != 'herdr'
         run: make build
 
       - name: Full test suite (unit + integration + sync servers)
+        if: steps.scope.outputs.value != 'herdr'
         env:
           HOME: ${{ runner.temp }}/todu-test-home
           XDG_CONFIG_HOME: ${{ runner.temp }}/todu-test-config
@@ -48,7 +72,9 @@ jobs:
           make test-all
 
   desktop:
-    name: Desktop package (${{ matrix.platform }}-${{ matrix.arch }})
+    name: Desktop package (linux-x64)
+    needs: check
+    if: needs.check.outputs.scope == 'full'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -57,10 +83,7 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             arch: x64
-          - os: macos-15
-            platform: mac
-            arch: arm64
-    steps:
+    steps: &desktop_steps
       - name: Checkout
         uses: actions/checkout@v7.0.0
       - name: Set up Node
@@ -96,3 +119,16 @@ jobs:
         run: npm run test:all -- packages/daemon/src/transport.integration.test.ts
       - name: LAN sync listener selection, publication, and native direct setup tests
         run: npm run test:all -- packages/core/src/sync-listener-enable.test.ts packages/core/src/sync-listener-config.test.ts packages/core/src/enrollment-endpoint.test.ts packages/cli/src/commands/sync-listener.test.ts packages/engine/src/sync-listener.integration.test.ts packages/engine/src/listener-publication.integration.test.ts packages/engine/src/peer-connections.test.ts packages/daemon/src/sync-listener.integration.test.ts packages/daemon/src/listener-setup.integration.test.ts packages/daemon/src/roster-peers.integration.test.ts packages/cli/src/sync-listener-config.integration.test.ts
+
+  desktop_mac:
+    name: Desktop package (mac-arm64)
+    needs: check
+    if: needs.check.outputs.scope == 'full'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            platform: mac
+            arch: arm64
+    steps: *desktop_steps
