@@ -329,6 +329,7 @@ export interface ConfigNamespace {
 }
 
 export interface Todu {
+  planning: import("./planning.js").PlanningNamespace;
   device: DeviceNamespace;
   actor: ActorNamespace;
   project: ProjectNamespace;
@@ -427,7 +428,9 @@ function notImplemented(): Promise<Result<never, ToduError>> {
   return Promise.reject(new Error("Not implemented"));
 }
 
-export function createStubNamespaces(config: ToduConfig): Omit<Todu, "close" | "onChange"> {
+export function createStubNamespaces(
+  config: ToduConfig,
+): Omit<Todu, "close" | "onChange" | "planning"> {
   const stub = () => notImplemented();
 
   return {

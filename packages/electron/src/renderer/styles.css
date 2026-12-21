@@ -3666,21 +3666,16 @@ button.detail-description {
   gap: 10px;
 }
 .quarter-walkthrough-header { justify-content: space-between; margin-bottom: 14px; }
+.quarter-walkthrough-header h3 { margin: 0; }
+.quarter-walkthrough-header .quarter-step-label { margin-inline-start: auto; white-space: nowrap; }
 .quarter-step-label { color: var(--text-secondary); }
 .quarter-walkthrough-nav { justify-content: flex-end; margin-top: 12px; }
 .quarter-suggestion { padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
 .quarter-note { display: grid; gap: 6px; }
-.quarter-note span, .quarter-suggestion small { color: var(--text-secondary); }
-.quarter-note textarea {
-  width: 100%;
-  padding: 9px;
-  resize: vertical;
-  background: var(--bg-input);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font: inherit;
+.quarter-note .md-editor-editable .tiptap {
+  min-height: clamp(176px, 25vh, 260px);
 }
+.quarter-note > span, .quarter-suggestion small { color: var(--text-secondary); }
 .quarter-suggestion { margin-top: 10px; background: var(--bg-sidebar); }
 .quarter-suggestion p { margin: 6px 0; }
 .quarter-suggestion-actions { display: flex; flex-wrap: wrap; gap: 8px; }

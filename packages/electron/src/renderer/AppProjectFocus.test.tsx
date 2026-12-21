@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.js";
 
@@ -115,7 +115,13 @@ vi.mock("./hooks/useAgentPane.js", () => ({ useAgentPane: () => ({ toggle: vi.fn
 beforeEach(() => {
   Object.defineProperty(window, "todu", {
     configurable: true,
-    value: { on: vi.fn(() => vi.fn()), planning: { available: vi.fn().mockResolvedValue(false) } },
+    value: {
+      on: vi.fn(() => vi.fn()),
+      planning: {
+        getQuarter: vi.fn().mockResolvedValue({ ok: true, value: null }),
+        saveQuarter: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      },
+    },
   });
 });
 
@@ -179,22 +185,37 @@ it("returns a Overview task to Overview and a list task to the task list", () =>
 });
 
 describe("Planning navigation", () => {
-  it("hides Plan when the prototype worker is unavailable", async () => {
+  it("always opens Plan without a separate Review entry or a plugin", () => {
     render(<App />);
-    await waitFor(() => expect(window.todu.planning.available).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Plan" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(screen.getByRole("heading", { name: "Plan" })).toBeTruthy();
   });
 
-  it("opens Plan without a separate Review entry and hides Plan if the prototype worker stops", async () => {
-    vi.mocked(window.todu.planning.available).mockResolvedValueOnce(true);
+  it("reopens a saved quarter and keeps a different quarter empty", async () => {
+    const input = {
+      focusProjects: [{ id: "demo", name: "Demo Project" }],
+      goals: [
+        {
+          id: "demo",
+          name: "Demo Project",
+          outcome: "**Ship a draft**\n\n- Check the mobile layout",
+          success: "Two readers respond",
+        },
+      ],
+    };
+    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({ ok: true, value: input });
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Plan" }));
-    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Plan" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Plan" })).toBeNull(), {
-      timeout: 4_500,
-    });
-    expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
+    expect(await screen.findByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
+    expect(screen.getByText("Ship a draft").tagName).toBe("STRONG");
+    expect(screen.getByText("Check the mobile layout").closest("li")).toBeTruthy();
+    expect(screen.getByText("Two readers respond")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next quarter" }));
+    expect(
+      await screen.findByRole("heading", { name: "Focus Projects", exact: true }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Ship a draft")).toBeNull();
   });
 });

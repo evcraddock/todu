@@ -1,0 +1,87 @@
+import type { DocHandle } from "@automerge/automerge-repo/slim";
+import {
+  type CatalogDocument,
+  err,
+  ok,
+  type QuarterPlanInput,
+  type Result,
+  storageError,
+  validationError,
+} from "@todu/core";
+
+export interface PlanningNamespace {
+  getQuarter(period: string): Promise<Result<QuarterPlanInput | null>>;
+  saveQuarter(period: string, input: unknown): Promise<Result<null>>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function parsePlan(input: unknown): QuarterPlanInput | null {
+  if (!isRecord(input) || !Array.isArray(input.focusProjects) || !Array.isArray(input.goals)) {
+    return null;
+  }
+  const focusProjects: QuarterPlanInput["focusProjects"] = [];
+  const goals: QuarterPlanInput["goals"] = [];
+  const projectIds = new Set<string>();
+  const goalIds = new Set<string>();
+  for (const project of input.focusProjects) {
+    if (
+      !isRecord(project) ||
+      !nonEmpty(project.id) ||
+      !nonEmpty(project.name) ||
+      projectIds.has(project.id)
+    )
+      return null;
+    projectIds.add(project.id);
+    focusProjects.push({ id: project.id, name: project.name });
+  }
+  for (const goal of input.goals) {
+    if (
+      !isRecord(goal) ||
+      !nonEmpty(goal.id) ||
+      !nonEmpty(goal.name) ||
+      !nonEmpty(goal.outcome) ||
+      typeof goal.success !== "string" ||
+      goalIds.has(goal.id)
+    )
+      return null;
+    goalIds.add(goal.id);
+    goals.push({ id: goal.id, name: goal.name, outcome: goal.outcome, success: goal.success });
+  }
+  return { focusProjects, goals };
+}
+
+export function createPlanningNamespace(
+  catalog: DocHandle<CatalogDocument>,
+  flush: () => Promise<void>,
+): PlanningNamespace {
+  const validPeriod = (period: string) => /^\d{4}-Q[1-4]$/.test(period);
+  return {
+    async getQuarter(period) {
+      if (!validPeriod(period))
+        return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      return ok(catalog.doc()[`quarterPlan:${period}`] ?? null);
+    },
+    async saveQuarter(period, input) {
+      if (!validPeriod(period))
+        return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      const plan = parsePlan(input);
+      if (!plan) return err(validationError("input", "Invalid quarterly plan"));
+      try {
+        catalog.change((doc) => {
+          doc[`quarterPlan:${period}`] = plan;
+        });
+        await flush();
+        return ok(null);
+      } catch {
+        return err(storageError("Could not persist the quarterly plan"));
+      }
+    },
+  };
+}

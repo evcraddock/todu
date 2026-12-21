@@ -1,3 +1,4 @@
+import type { QuarterPlanInput } from "@todu/core";
 import type { TaskStatus } from "@todu/core/browser";
 import { useEffect, useState } from "react";
 import { MarkdownEditor } from "../components/MarkdownEditor.js";
@@ -521,9 +522,11 @@ type QuarterReviewScreen =
   | "ai";
 
 function QuarterPreview({
+  quarterKey,
   canReview,
   previousQuarter,
 }: {
+  quarterKey: string;
   canReview: boolean;
   previousQuarter: string;
 }) {
@@ -539,15 +542,54 @@ function QuarterPreview({
   const [search, setSearch] = useState("");
   const [draftFocusIds, setDraftFocusIds] = useState<string[]>([]);
   const [focusIds, setFocusIds] = useState<string[] | null>(null);
+  const [savedPlan, setSavedPlan] = useState<QuarterPlanInput | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry reloads the same quarter.
+  useEffect(() => {
+    let active = true;
+    window.todu.planning
+      .getQuarter(quarterKey)
+      .then((result) => {
+        if (!active) return;
+        if (!result.ok) {
+          setLoadError(true);
+          return;
+        }
+        const plan = result.value;
+        if (plan) {
+          const ids = plan.focusProjects.map((project) => project.id);
+          setSavedPlan(plan);
+          setFocusIds(ids);
+          setDraftFocusIds(ids);
+          setGoals(
+            Object.fromEntries(
+              plan.goals.map(({ id, outcome, success }) => [id, { outcome, success }]),
+            ),
+          );
+          setScreen("plan");
+        }
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (active) setLoadError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [quarterKey, loadAttempt]);
+
   const allProjects = (projects ?? [])
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const focusProjects = (focusIds ?? []).flatMap((id) =>
-    allProjects.filter((project) => project.id === id),
-  );
-  const selectedProjects = draftFocusIds.flatMap((id) =>
-    allProjects.filter((project) => project.id === id),
-  );
+  const projectForId = (id: string) =>
+    allProjects.find((project) => project.id === id) ??
+    savedPlan?.focusProjects.find((project) => project.id === id);
+  const focusProjects = (focusIds ?? []).flatMap((id) => projectForId(id) ?? []);
+  const selectedProjects = draftFocusIds.flatMap((id) => projectForId(id) ?? []);
   const query = search.trim().toLowerCase();
   const candidates = allProjects
     .filter(
@@ -577,6 +619,14 @@ function QuarterPreview({
   const reviewTakeaway = area.isProject
     ? sampleQuarterProjectTakeaways[step % sampleQuarterProjectTakeaways.length]
     : sampleQuarterTopicTakeaways[area.id];
+  const reflectionPrompt = area.isProject
+    ? pass === 0
+      ? `What went well with ${area.name}?`
+      : `What could improve for ${area.name}?`
+    : (prompt ?? "");
+  const impressionPrompt = reflectionForPlan
+    ? `How did ${previousQuarter} feel overall?`
+    : "How did the quarter feel overall?";
   const noteKey = `${reflectionForPlan ? "previous" : "current"}:${area.id}:${pass}`;
   const heading =
     screen === "intro"
@@ -595,6 +645,50 @@ function QuarterPreview({
                   ? "Focus Projects"
                   : area.name;
 
+  async function finishPlan() {
+    if (saving) return;
+    setSaving(true);
+    setSaveError(false);
+    const input: QuarterPlanInput = {
+      focusProjects: focusProjects.map(({ id, name }) => ({ id, name })),
+      goals: areas.flatMap(({ id, name }) => {
+        const goal = goals[id];
+        return goal?.outcome.trim() ? [{ id, name, ...goal }] : [];
+      }),
+    };
+    try {
+      const result = await window.todu.planning.saveQuarter(quarterKey, input);
+      if (!result.ok) {
+        setSaveError(true);
+        return;
+      }
+      setSavedPlan(input);
+      setScreen("plan");
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loadError)
+    return (
+      <section className="review-preflight">
+        <p role="alert">Could not load this quarter’s plan.</p>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            setLoadError(false);
+            setLoadAttempt((attempt) => attempt + 1);
+          }}
+        >
+          Retry
+        </button>
+      </section>
+    );
+  if (!loaded) return <p role="status">Loading quarter plan…</p>;
+
   function start(which: "went-well" | "improve") {
     setStep(0);
     setScreen(which);
@@ -603,7 +697,9 @@ function QuarterPreview({
   return (
     <div className="quarter-preview">
       <section className="review-preflight" aria-labelledby="quarter-step">
-        <p className="review-preflight-kicker">Quarterly walkthrough · Sample data · Not saved</p>
+        <p className="review-preflight-kicker">
+          {screen === "plan" ? "Saved quarter plan" : "Quarterly walkthrough"}
+        </p>
         <div className="quarter-walkthrough-header">
           <h3 id="quarter-step" aria-live="polite">
             {heading}
@@ -613,28 +709,25 @@ function QuarterPreview({
               {prompt} · {step + 1} of {stepAreas.length}
             </span>
           )}
+          {screen === "planning" && (
+            <span className="quarter-step-label">
+              {step + 1} of {areas.length}
+            </span>
+          )}
         </div>
         {prompt && (
-          <label className="quarter-note">
-            <strong>
-              {area.isProject
-                ? pass === 0
-                  ? `What went well with ${area.name}?`
-                  : `What could improve for ${area.name}?`
-                : prompt}
-            </strong>
+          <div className="quarter-note" role="group" aria-label={reflectionPrompt}>
+            <strong>{reflectionPrompt}</strong>
             <span>
               {sectionCopy.guidance} A few lines are enough; skip it if nothing comes to mind.
             </span>
-            <textarea
-              rows={5}
+            <MarkdownEditor
+              key={noteKey}
               placeholder={sectionCopy.placeholder}
               value={notes[noteKey] ?? ""}
-              onChange={(event) =>
-                setNotes((previous) => ({ ...previous, [noteKey]: event.target.value }))
-              }
+              onChange={(value) => setNotes((previous) => ({ ...previous, [noteKey]: value }))}
             />
-          </label>
+          </div>
         )}
         {screen === "menu" && (
           <>
@@ -690,6 +783,19 @@ function QuarterPreview({
                   Quarter plan
                 </button>
               )}
+              {reflectionForPlan && completed["went-well"] && completed.improve && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setShowSample(false);
+                    setStep(0);
+                    setScreen("planning");
+                  }}
+                >
+                  Continue without AI
+                </button>
+              )}
               {completed["went-well"] && completed.improve && (
                 <button
                   type="button"
@@ -706,24 +812,19 @@ function QuarterPreview({
           </>
         )}
         {screen === "intro" && (
-          <label className="quarter-note">
-            <strong>
-              {reflectionForPlan
-                ? `How did ${previousQuarter} feel overall?`
-                : "How did the quarter feel overall?"}
-            </strong>
+          <div className="quarter-note" role="group" aria-label={impressionPrompt}>
+            <strong>{impressionPrompt}</strong>
             <span>
               Write a few sentences from memory before looking at your notes or tasks. The point is
               to capture what stands out to you first. You’ll go into the details in the two
               walkthroughs that follow.
             </span>
-            <textarea
-              rows={5}
+            <MarkdownEditor
               placeholder="What felt good, hard, or surprising? It’s okay to skip this."
               value={impression}
-              onChange={(event) => setImpression(event.target.value)}
+              onChange={setImpression}
             />
-          </label>
+          </div>
         )}
         {screen === "goals" && (
           <>
@@ -831,40 +932,42 @@ function QuarterPreview({
               </aside>
             )}
             <p>Leave this blank if you don’t want to set a goal here.</p>
-            <label className="quarter-note">
+            <div
+              className="quarter-note"
+              role="group"
+              aria-label="What do you want to be true by the end of the quarter?"
+            >
               <strong>What do you want to be true by the end of the quarter?</strong>
-              <textarea
-                rows={3}
+              <MarkdownEditor
+                key={`outcome:${area.id}`}
                 value={goals[area.id]?.outcome ?? ""}
                 placeholder="Describe the outcome you want."
-                onChange={(event) =>
+                onChange={(value) =>
                   setGoals((previous) => ({
                     ...previous,
-                    [area.id]: {
-                      outcome: event.target.value,
-                      success: previous[area.id]?.success ?? "",
-                    },
+                    [area.id]: { outcome: value, success: previous[area.id]?.success ?? "" },
                   }))
                 }
               />
-            </label>
-            <label className="quarter-note">
+            </div>
+            <div
+              className="quarter-note"
+              role="group"
+              aria-label="How will you know you got there?"
+            >
               <strong>How will you know you got there?</strong>
-              <textarea
-                rows={2}
+              <MarkdownEditor
+                key={`success:${area.id}`}
                 value={goals[area.id]?.success ?? ""}
                 placeholder="Name a milestone or a clear sign of progress."
-                onChange={(event) =>
+                onChange={(value) =>
                   setGoals((previous) => ({
                     ...previous,
-                    [area.id]: {
-                      outcome: previous[area.id]?.outcome ?? "",
-                      success: event.target.value,
-                    },
+                    [area.id]: { outcome: previous[area.id]?.outcome ?? "", success: value },
                   }))
                 }
               />
-            </label>
+            </div>
           </>
         )}
         {screen === "plan" && (
@@ -887,12 +990,12 @@ function QuarterPreview({
                   <div key={item.id} className="quarter-goal">
                     <div>
                       <strong>{item.name}</strong>
-                      <p>{goal.outcome}</p>
+                      <MarkdownEditor value={goal.outcome} editable={false} />
                     </div>
                     {goal.success.trim() && (
                       <div>
                         <strong>Sign of progress</strong>
-                        <p>{goal.success}</p>
+                        <MarkdownEditor value={goal.success} editable={false} />
                       </div>
                     )}
                   </div>
@@ -1037,6 +1140,11 @@ function QuarterPreview({
             )}
           </>
         )}
+        {saveError && (
+          <p role="alert">
+            Could not save this quarter’s plan. Your entries are still here. Try again.
+          </p>
+        )}
         <nav className="quarter-walkthrough-nav" aria-label="Quarterly walkthrough navigation">
           {screen === "intro" && (
             <button type="button" className="btn btn-primary" onClick={() => setScreen("menu")}>
@@ -1055,9 +1163,6 @@ function QuarterPreview({
           )}
           {screen === "planning" && (
             <>
-              <span className="quarter-step-label">
-                {step + 1} of {areas.length}
-              </span>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -1070,8 +1175,13 @@ function QuarterPreview({
                   Next
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary" onClick={() => setScreen("plan")}>
-                  Finish plan
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={saving}
+                  onClick={finishPlan}
+                >
+                  {saving ? "Saving…" : "Finish plan"}
                 </button>
               )}
             </>
@@ -1178,16 +1288,14 @@ export function ReviewView({
           </button>
         </div>
       </div>
-      {period === "Quarter" &&
-        !isReview &&
-        (date.getFullYear() === 2026 && date.getMonth() >= 9 ? (
-          <QuarterPreview
-            canReview={new Date() >= move("Quarter", date, 1)}
-            previousQuarter={describePeriod("Quarter", move("Quarter", date, -1)).split(" · ")[0]}
-          />
-        ) : (
-          <p>No plan loaded for this quarter.</p>
-        ))}
+      {period === "Quarter" && !isReview && (
+        <QuarterPreview
+          key={`${date.getFullYear()}-Q${Math.floor(date.getMonth() / 3) + 1}`}
+          quarterKey={`${date.getFullYear()}-Q${Math.floor(date.getMonth() / 3) + 1}`}
+          canReview={new Date() >= move("Quarter", date, 1)}
+          previousQuarter={describePeriod("Quarter", move("Quarter", date, -1)).split(" · ")[0]}
+        />
+      )}
       {period === "Week" &&
         !isReview &&
         (plan ? (

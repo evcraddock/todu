@@ -146,12 +146,7 @@ function ViewRouter({
 export function App(): ReactNode {
   const [activeView, setActiveView] = useState("home");
   const [reviewTaskScope, setReviewTaskScope] = useState<ReviewTaskScope | null>(null);
-  const [planningAvailable, setPlanningAvailable] = useState(false);
-  const selectedView =
-    !planningAvailable &&
-    (activeView === "review" || activeView === "plan" || activeView === "review-tasks")
-      ? "home"
-      : activeView;
+  const selectedView = activeView;
   const [triggerCreateTask, setTriggerCreateTask] = useState(0);
   const [agentTaskFilter, setAgentTaskFilter] = useState<TaskFilter | null>(null);
   const [agentProjectFilter, setAgentProjectFilter] = useState<ProjectFilter | null>(null);
@@ -170,30 +165,6 @@ export function App(): ReactNode {
   useEffect(() => {
     const cleanup = setupChangeListener();
     return cleanup;
-  }, []);
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function refreshPlanningAvailability() {
-      let available = false;
-      try {
-        available = (await window.todu.planning.available()) === true;
-      } catch {
-        // An unavailable daemon or worker status must not enable Planning.
-      }
-      if (stopped) return;
-      setPlanningAvailable(available);
-      if (!available) {
-        setActiveView((view) => (view === "review" || view === "plan" ? "home" : view));
-      }
-      timer = setTimeout(refreshPlanningAvailability, 3_000);
-    }
-    void refreshPlanningAvailability();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
   }, []);
 
   // Listen for UI actions from agent tools (e.g., list_tasks → navigate to Tasks with filter)
@@ -293,7 +264,6 @@ export function App(): ReactNode {
     <QueryClientProvider client={queryClient}>
       <div className="app-layout">
         <Sidebar
-          planningAvailable={planningAvailable}
           activeView={selectedView === "review-tasks" ? "tasks" : selectedView}
           onNavigate={setActiveView}
           mode={sidebar.mode}

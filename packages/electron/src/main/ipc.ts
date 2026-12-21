@@ -49,13 +49,10 @@ export function createDaemonIpcHandlers(
         return null;
       }
     },
-    "todu:planning:available": async () => {
-      const { workers } = await invokeRaw<{ workers: { type: string; state: string }[] }>(
-        "worker.status",
-        { workerType: "planning" },
-      );
-      return workers.some((worker) => worker.type === "planning" && worker.state === "running");
-    },
+    "todu:planning:get-quarter": (_event, period) =>
+      invokeResult("planning.getQuarter", { period }),
+    "todu:planning:save-quarter": (_event, period, input) =>
+      invokeResult("planning.saveQuarter", { period, input }),
 
     // ── Actor ─────────────────────────────────────────────────────────────
     "todu:actor:list": () => invokeResult("actor.list"),

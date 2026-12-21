@@ -32,6 +32,9 @@ import {
  * recurring templates, and shared integration binding metadata.
  */
 export interface CatalogDocument {
+  /** Independent per-quarter keys avoid a shared map initialization during offline upgrades. */
+  [key: `quarterPlan:${string}`]: import("./planning.js").QuarterPlanInput | undefined;
+
   /** Schema version for migration support */
   version: number;
 

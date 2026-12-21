@@ -56,6 +56,14 @@ export function createCoreNamespaceHandlers(
   const method = createMethodExecutor(options.getTodu);
 
   return {
+    planning: {
+      getQuarter: method(async (request, todu) =>
+        todu.planning.getQuarter(getRequiredStringParam(request, "period")),
+      ),
+      saveQuarter: method(async (request, todu) =>
+        todu.planning.saveQuarter(getRequiredStringParam(request, "period"), request.params.input),
+      ),
+    },
     device: {
       localId: method(async (_request, todu) => todu.device.localId()),
       list: method(async (_request, todu) => todu.device.list()),

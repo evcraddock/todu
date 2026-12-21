@@ -36,6 +36,51 @@ describe("daemon vs engine parity", () => {
     fs.rmSync(daemonDir, { recursive: true, force: true });
   });
 
+  it("reopens isolated quarterly plans after restarting the daemon", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const get = (period: string) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: `get-${period}`,
+        method: "planning.getQuarter",
+        params: { period },
+      });
+    const save = (period: string, input: unknown) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: `save-${period}`,
+        method: "planning.saveQuarter",
+        params: { period, input },
+      });
+    const first = {
+      focusProjects: [{ id: "demo-project", name: "Demo Project" }],
+      goals: [
+        {
+          id: "demo-project",
+          name: "Demo Project",
+          outcome: "**Ship a draft**\n\n- Check the mobile layout\n- Share the draft",
+          success: "Two **reader replies**",
+        },
+      ],
+    };
+    const second = {
+      focusProjects: [],
+      goals: [
+        { id: "music", name: "Music", outcome: "Record a demo", success: "One full rough take" },
+      ],
+    };
+    expect((await get("2026-Q4")).result).toBeNull();
+    expect((await save("2026-Q4", first)).result).toBeNull();
+    expect((await save("2027-Q1", second)).result).toBeNull();
+    expect(
+      (await save("2026-Q4", { focusProjects: [], goals: [{ outcome: "missing fields" }] })).error,
+    ).toBeTruthy();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await get("2026-Q4")).result).toEqual(first);
+    expect((await get("2027-Q1")).result).toEqual(second);
+    expect((await get("2027-Q2")).result).toBeNull();
+  });
+
   it("matches project CRUD semantics for representative flow", async () => {
     if (!engine || !runtime) {
       throw new Error("Expected test harness to initialize engine and daemon runtime");

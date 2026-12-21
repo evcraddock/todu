@@ -2,17 +2,23 @@ import { describe, expect, it, vi } from "vitest";
 import { createDaemonIpcHandlers, mapDaemonErrorToToduError } from "./ipc.js";
 
 describe("createDaemonIpcHandlers", () => {
-  it.each([
-    [[], false],
-    [[{ type: "planning", state: "stopped" }], false],
-    [[{ type: "planning", state: "blocked" }], false],
-    [[{ type: "recurring", state: "running" }], false],
-    [[{ type: "planning", state: "running" }], true],
-  ])("only exposes Planning for a running Planning worker (%j)", async (workers, available) => {
-    const daemon = { request: vi.fn().mockResolvedValue({ ok: true, value: { workers } }) };
+  it("routes quarterly plans to the built-in daemon API", async () => {
+    const input = { focusProjects: [], goals: [] };
+    const daemon = { request: vi.fn().mockResolvedValue({ ok: true, value: null }) };
     const handlers = createDaemonIpcHandlers({ daemon, storagePath: "/tmp/todu-ipc-test" });
-    expect(await handlers["todu:planning:available"](undefined)).toBe(available);
-    expect(daemon.request).toHaveBeenCalledWith("worker.status", { workerType: "planning" });
+    expect(await handlers["todu:planning:get-quarter"](undefined, "2026-Q4")).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(await handlers["todu:planning:save-quarter"](undefined, "2026-Q4", input)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(daemon.request).toHaveBeenNthCalledWith(1, "planning.getQuarter", { period: "2026-Q4" });
+    expect(daemon.request).toHaveBeenNthCalledWith(2, "planning.saveQuarter", {
+      period: "2026-Q4",
+      input,
+    });
   });
 
   it("routes actor IPC handlers to daemon RPC and preserves Result contract", async () => {
