@@ -10,6 +10,7 @@ import { useAgentPane } from "./hooks/useAgentPane.js";
 import { useSidebar } from "./hooks/useSidebar.js";
 import { type ThemePreference, useTheme } from "./hooks/useTheme.js";
 import { queryClient, setupChangeListener } from "./lib/query-client.js";
+import type { ReviewTaskScope } from "./types/window.js";
 import { AssigneesView } from "./views/AssigneesView.js";
 import { HabitsView } from "./views/HabitsView.js";
 import { HomeView } from "./views/HomeView.js";
@@ -17,12 +18,16 @@ import { JournalView } from "./views/JournalView.js";
 import { LabelsView } from "./views/LabelsView.js";
 import { ProjectsView } from "./views/ProjectsView.js";
 import { RecurringView } from "./views/RecurringView.js";
+import { ReviewView } from "./views/ReviewView.js";
 import { SettingsView } from "./views/SettingsView.js";
 import { TasksView } from "./views/TasksView.js";
 
 function ViewRouter({
   activeView,
   onNavigateToEntity,
+  reviewTaskScope,
+  onViewReviewTasks,
+  onBackToPlan,
   triggerCreateTask,
   agentTaskFilter,
   agentProjectFilter,
@@ -43,6 +48,9 @@ function ViewRouter({
 }: {
   activeView: string;
   onNavigateToEntity: (entityType: string, entityId: string, source?: string) => void;
+  reviewTaskScope: ReviewTaskScope | null;
+  onViewReviewTasks: (scope: ReviewTaskScope) => void;
+  onBackToPlan: () => void;
   triggerCreateTask: number;
   agentTaskFilter: TaskFilter | null;
   agentProjectFilter: ProjectFilter | null;
@@ -80,6 +88,14 @@ function ViewRouter({
           onNavigateHome={onNavigateHome}
         />
       );
+    case "review-tasks":
+      return reviewTaskScope ? (
+        <TasksView
+          key={reviewTaskScope.projectId}
+          reviewTaskScope={reviewTaskScope}
+          onBackToPlan={onBackToPlan}
+        />
+      ) : null;
     case "tasks":
       return (
         <TasksView
@@ -103,6 +119,17 @@ function ViewRouter({
       );
     case "recurring":
       return <RecurringView externalFilter={agentRecurringFilter} />;
+    case "review":
+      return <ReviewView key="review" />;
+    case "plan":
+      return (
+        <ReviewView
+          key="plan"
+          mode="Plan"
+          onOpenProject={(id) => onNavigateToEntity("project", id)}
+          onViewTasks={onViewReviewTasks}
+        />
+      );
     case "journal":
       return <JournalView />;
     case "assignees":
@@ -118,6 +145,13 @@ function ViewRouter({
 
 export function App(): ReactNode {
   const [activeView, setActiveView] = useState("home");
+  const [reviewTaskScope, setReviewTaskScope] = useState<ReviewTaskScope | null>(null);
+  const [planningAvailable, setPlanningAvailable] = useState(false);
+  const selectedView =
+    !planningAvailable &&
+    (activeView === "review" || activeView === "plan" || activeView === "review-tasks")
+      ? "home"
+      : activeView;
   const [triggerCreateTask, setTriggerCreateTask] = useState(0);
   const [agentTaskFilter, setAgentTaskFilter] = useState<TaskFilter | null>(null);
   const [agentProjectFilter, setAgentProjectFilter] = useState<ProjectFilter | null>(null);
@@ -136,6 +170,30 @@ export function App(): ReactNode {
   useEffect(() => {
     const cleanup = setupChangeListener();
     return cleanup;
+  }, []);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refreshPlanningAvailability() {
+      let available = false;
+      try {
+        available = (await window.todu.planning.available()) === true;
+      } catch {
+        // An unavailable daemon or worker status must not enable Planning.
+      }
+      if (stopped) return;
+      setPlanningAvailable(available);
+      if (!available) {
+        setActiveView((view) => (view === "review" || view === "plan" ? "home" : view));
+      }
+      timer = setTimeout(refreshPlanningAvailability, 3_000);
+    }
+    void refreshPlanningAvailability();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   // Listen for UI actions from agent tools (e.g., list_tasks → navigate to Tasks with filter)
@@ -235,7 +293,8 @@ export function App(): ReactNode {
     <QueryClientProvider client={queryClient}>
       <div className="app-layout">
         <Sidebar
-          activeView={activeView}
+          planningAvailable={planningAvailable}
+          activeView={selectedView === "review-tasks" ? "tasks" : selectedView}
           onNavigate={setActiveView}
           mode={sidebar.mode}
           cssWidth={sidebar.cssWidth}
@@ -246,8 +305,14 @@ export function App(): ReactNode {
         />
         <main className="content-area">
           <ViewRouter
-            activeView={activeView}
+            activeView={selectedView}
             onNavigateToEntity={handleNavigateToEntity}
+            reviewTaskScope={reviewTaskScope}
+            onViewReviewTasks={(scope) => {
+              setReviewTaskScope(scope);
+              setActiveView("review-tasks");
+            }}
+            onBackToPlan={() => setActiveView("plan")}
             triggerCreateTask={triggerCreateTask}
             agentTaskFilter={agentTaskFilter}
             agentProjectFilter={agentProjectFilter}

@@ -71,6 +71,10 @@ export function loadTaskSort(): TaskSortOptions | undefined {
 export interface TaskListFilter extends TaskFilter {
   activeProjects?: boolean;
   assignee?: string;
+  scheduledFrom?: string;
+  scheduledThrough?: string;
+  dueFrom?: string;
+  dueThrough?: string;
 }
 
 /** Default filter: unfinished tasks, including waiting work. */

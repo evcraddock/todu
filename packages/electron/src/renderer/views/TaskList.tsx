@@ -1,4 +1,5 @@
 import type { TaskFilter, TaskSortField, TaskSortOptions } from "@todu/core/browser";
+import { createProjectId } from "@todu/core/browser";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FilterBar } from "../components/FilterBar.js";
 import { Icon } from "../components/Icon.js";
@@ -11,21 +12,39 @@ import {
   saveTaskSort,
   type TaskListFilter,
 } from "../lib/filter-persistence.js";
+import { matchesReviewWeek } from "../lib/review-period-tasks.js";
 import { matchesTaskAssignee } from "../lib/task-assignee-filter.js";
 import { defaultTaskComparator } from "../lib/task-sort.js";
+import type { ReviewTaskScope } from "../types/window.js";
 import { AssigneeDetail } from "./AssigneeDetail.js";
+
+function inDateRange(date?: string, from?: string, through?: string): boolean {
+  return (
+    (!from && !through) || Boolean(date && (!from || date >= from) && (!through || date <= through))
+  );
+}
 
 export function TaskList({
   onSelectTask,
   onCreateTask,
   externalFilter,
+  reviewTaskScope,
+  onBackToPlan,
 }: {
   onSelectTask: (id: string) => void;
   onCreateTask: () => void;
   externalFilter?: TaskFilter | null;
+  reviewTaskScope?: ReviewTaskScope;
+  onBackToPlan?: () => void;
 }): ReactNode {
   // Load persisted filter on mount
-  const [filter, setFilter] = useState<TaskListFilter>(loadFilter);
+  const [filter, setFilter] = useState<TaskListFilter>(() =>
+    reviewTaskScope
+      ? {
+          projectId: createProjectId(reviewTaskScope.projectId),
+        }
+      : loadFilter(),
+  );
   const [sort, setSort] = useState<TaskSortOptions | undefined>(loadTaskSort);
   const [openedAssigneeId, setOpenedAssigneeId] = useState<string | null>(null);
 
@@ -40,14 +59,22 @@ export function TaskList({
     }
   }, [externalFilter]);
 
-  const { activeProjects, assignee, ...taskFilter } = filter;
+  const {
+    activeProjects,
+    assignee,
+    scheduledFrom,
+    scheduledThrough,
+    dueFrom,
+    dueThrough,
+    ...taskFilter
+  } = filter;
   const { data: tasks, isLoading, isError, error } = useTasks(taskFilter, sort);
   const { data: projects } = useProjects();
 
   // Persist filter changes
   useEffect(() => {
-    saveFilter(filter);
-  }, [filter]);
+    if (!reviewTaskScope) saveFilter(filter);
+  }, [filter, reviewTaskScope]);
 
   useEffect(() => {
     saveTaskSort(sort);
@@ -80,12 +107,31 @@ export function TaskList({
       activeProjects && !filter.projectId
         ? tasks.filter((task) => activeIds.has(task.projectId))
         : tasks;
-    const scopedTasks = projectTasks.filter((task) => matchesTaskAssignee(task, assignee));
+    const scopedTasks = projectTasks.filter(
+      (task) =>
+        (!reviewTaskScope ||
+          matchesReviewWeek(task, reviewTaskScope.weekStart, reviewTaskScope.weekEnd)) &&
+        inDateRange(task.scheduledDate, scheduledFrom, scheduledThrough) &&
+        inDateRange(task.dueDate, dueFrom, dueThrough) &&
+        matchesTaskAssignee(task, assignee),
+    );
     if (!sort) {
       return [...scopedTasks].sort(defaultTaskComparator);
     }
     return scopedTasks;
-  }, [tasks, sort, projects, activeProjects, filter.projectId, assignee]);
+  }, [
+    tasks,
+    sort,
+    projects,
+    activeProjects,
+    filter.projectId,
+    assignee,
+    scheduledFrom,
+    scheduledThrough,
+    dueFrom,
+    dueThrough,
+    reviewTaskScope,
+  ]);
 
   if (openedAssigneeId)
     return (
@@ -110,6 +156,25 @@ export function TaskList({
     );
   }
 
+  const filterControls = (
+    <FilterBar
+      filter={filter}
+      showScheduledRange
+      lockProject={Boolean(reviewTaskScope)}
+      onFilterChange={(next) =>
+        setFilter(
+          reviewTaskScope
+            ? {
+                ...next,
+                projectId: createProjectId(reviewTaskScope.projectId),
+                activeProjects: false,
+              }
+            : next,
+        )
+      }
+    />
+  );
+
   return (
     <div className="view-container list-view">
       <div className="view-header">
@@ -120,7 +185,32 @@ export function TaskList({
           <Icon name="add" /> New Task
         </button>
       </div>
-      <FilterBar filter={filter} onFilterChange={setFilter} />
+      {reviewTaskScope && (
+        <p className="review-task-scope">
+          <button type="button" className="btn btn-secondary" onClick={onBackToPlan}>
+            Back to Plan
+          </button>
+          <span>
+            {reviewTaskScope.projectName} · {reviewTaskScope.periodLabel}
+          </span>
+        </p>
+      )}
+      {reviewTaskScope ? (
+        <details className="review-task-filters">
+          <summary>Search and filters</summary>
+          <div className="review-task-rule" role="group" aria-label="Applied review filter">
+            <strong>Review filter · {reviewTaskScope.periodLabel}</strong>
+            <p>
+              Scheduled in this range <strong>or</strong> last edited in this range and currently
+              Done or Canceled.
+            </p>
+            <p className="review-task-rule-hint">The controls below narrow those results.</p>
+          </div>
+          {filterControls}
+        </details>
+      ) : (
+        filterControls
+      )}
       <label className="list-sort-control">
         Sort by
         <select

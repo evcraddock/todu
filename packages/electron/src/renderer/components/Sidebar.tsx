@@ -18,7 +18,10 @@ const NAV_ITEMS: NavItem[] = [
   { id: "assignees", label: "Assignees", icon: "assignees" },
 ];
 
+const PLANNING_NAV_ITEMS: NavItem[] = [{ id: "plan", label: "Plan", icon: "calendar" }];
+
 interface SidebarProps {
+  planningAvailable: boolean;
   activeView: string;
   onNavigate: (viewId: string) => void;
   mode: SidebarMode;
@@ -30,6 +33,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  planningAvailable,
   activeView,
   onNavigate,
   mode,
@@ -42,6 +46,7 @@ export function Sidebar({
   if (mode === "hidden") return null;
 
   const collapsed = mode === "collapsed";
+  const navItems = planningAvailable ? [...NAV_ITEMS, ...PLANNING_NAV_ITEMS] : NAV_ITEMS;
 
   return (
     <nav
@@ -61,7 +66,7 @@ export function Sidebar({
       </div>
 
       <ul className="sidebar-nav">
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <li key={item.id}>
             <button
               type="button"

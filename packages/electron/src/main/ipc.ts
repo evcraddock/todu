@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { err, ok, type Result, type ToduError } from "@todu/core";
-import { ipcMain } from "electron";
+import { app, ipcMain } from "electron";
 import type { DaemonConnectionManager } from "./daemon-connection-manager.js";
 import { formatDaemonInvocationError, mapDaemonErrorToToduError } from "./daemon-error-mapping.js";
 import { configureListener, getListenerSettings } from "./listener-settings.js";
@@ -37,6 +39,24 @@ export function createDaemonIpcHandlers(
     invokeDaemonRaw<T>(options.daemon, method, params);
 
   return {
+    "todu:planning:preview-plan": async () => {
+      if (app.isPackaged || !process.env.ELECTRON_RENDERER_URL) return null;
+      try {
+        return JSON.parse(
+          await readFile(join(options.storagePath, "weekly-review-preview.json"), "utf8"),
+        );
+      } catch {
+        return null;
+      }
+    },
+    "todu:planning:available": async () => {
+      const { workers } = await invokeRaw<{ workers: { type: string; state: string }[] }>(
+        "worker.status",
+        { workerType: "planning" },
+      );
+      return workers.some((worker) => worker.type === "planning" && worker.state === "running");
+    },
+
     // ── Actor ─────────────────────────────────────────────────────────────
     "todu:actor:list": () => invokeResult("actor.list"),
     "todu:actor:create": (_event, input) => invokeResult("actor.create", { input }),

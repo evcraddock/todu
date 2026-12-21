@@ -20,11 +20,15 @@ export function FilterBar({
   filter,
   onFilterChange,
   hideProject = false,
+  lockProject = false,
+  showScheduledRange = false,
   hideAssignee = false,
 }: {
   filter: TaskListFilter;
   onFilterChange: (filter: TaskListFilter) => void;
   hideProject?: boolean;
+  lockProject?: boolean;
+  showScheduledRange?: boolean;
   hideAssignee?: boolean;
 }): ReactNode {
   const { data: projects } = useProjects();
@@ -60,6 +64,7 @@ export function FilterBar({
             Project
             <select
               className="filter-select"
+              disabled={lockProject}
               value={filter.projectId ?? (filter.activeProjects ? "active-projects" : "")}
               onChange={(e) =>
                 onFilterChange({
@@ -184,6 +189,39 @@ export function FilterBar({
           <Icon name="clear-filters" /> Clear filters
         </button>
       </div>
+      {showScheduledRange && (
+        <div className="task-date-filters">
+          {(
+            [
+              ["Scheduled", "scheduledFrom", "scheduledThrough"],
+              ["Due", "dueFrom", "dueThrough"],
+            ] as const
+          ).map(([label, from, through]) => (
+            <fieldset className="task-date-range" key={label}>
+              <legend>{label}</legend>
+              {(
+                [
+                  [from, "From"],
+                  [through, "Through"],
+                ] as const
+              ).map(([key, bound]) => (
+                <label className="list-filter-field" key={key}>
+                  {bound}
+                  <input
+                    type="date"
+                    aria-label={`${label} ${bound.toLowerCase()}`}
+                    className="filter-select"
+                    value={filter[key] ?? ""}
+                    onChange={(event) =>
+                      onFilterChange({ ...filter, [key]: event.target.value || undefined })
+                    }
+                  />
+                </label>
+              ))}
+            </fieldset>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

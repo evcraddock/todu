@@ -7,6 +7,11 @@ import { contextBridge, ipcRenderer } from "electron";
  * Each method maps 1:1 to an IPC channel registered in main/ipc.ts.
  */
 const api = {
+  planning: {
+    previewPlan: () => ipcRenderer.invoke("todu:planning:preview-plan"),
+    available: () => ipcRenderer.invoke("todu:planning:available"),
+  },
+
   // ── Actor ──────────────────────────────────────────────────────────
   actor: {
     list: () => ipcRenderer.invoke("todu:actor:list"),

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.js";
 
@@ -104,34 +104,18 @@ vi.mock("./components/ToastContainer.js", () => ({
   ToastContainer: () => null,
   showToast: vi.fn(),
 }));
-vi.mock("./components/Sidebar.js", () => ({
-  Sidebar: ({ onNavigate }: { onNavigate: (view: string) => void }) => (
-    <>
-      <button type="button" onClick={() => onNavigate("home")}>
-        Overview
-      </button>
-      <button type="button" onClick={() => onNavigate("habits")}>
-        Habits
-      </button>
-      <button type="button" onClick={() => onNavigate("tasks")}>
-        Tasks
-      </button>
-      <button type="button" onClick={() => onNavigate("projects")}>
-        Projects
-      </button>
-    </>
-  ),
-}));
 vi.mock("./hooks/useTheme.js", () => ({
   useTheme: () => ({ preference: "system", setPreference: vi.fn() }),
 }));
-vi.mock("./hooks/useSidebar.js", () => ({ useSidebar: () => ({ toggleHidden: vi.fn() }) }));
+vi.mock("./hooks/useSidebar.js", () => ({
+  useSidebar: () => ({ mode: "expanded", cssWidth: 240, toggleHidden: vi.fn() }),
+}));
 vi.mock("./hooks/useAgentPane.js", () => ({ useAgentPane: () => ({ toggle: vi.fn() }) }));
 
 beforeEach(() => {
   Object.defineProperty(window, "todu", {
     configurable: true,
-    value: { on: vi.fn(() => vi.fn()) },
+    value: { on: vi.fn(() => vi.fn()), planning: { available: vi.fn().mockResolvedValue(false) } },
   });
 });
 
@@ -192,4 +176,25 @@ it("returns a Overview task to Overview and a list task to the task list", () =>
   fireEvent.click(screen.getByRole("button", { name: "Open list task" }));
   fireEvent.click(screen.getByRole("button", { name: "Back from task" }));
   expect(screen.getByRole("heading", { name: "Task list" })).toBeTruthy();
+});
+
+describe("Planning navigation", () => {
+  it("hides Plan when the prototype worker is unavailable", async () => {
+    render(<App />);
+    await waitFor(() => expect(window.todu.planning.available).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plan" })).toBeNull();
+  });
+
+  it("opens Plan without a separate Review entry and hides Plan if the prototype worker stops", async () => {
+    vi.mocked(window.todu.planning.available).mockResolvedValueOnce(true);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Plan" }));
+    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Plan" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Plan" })).toBeNull(), {
+      timeout: 4_500,
+    });
+    expect(screen.queryByRole("heading", { name: "Plan" })).toBeNull();
+  });
 });

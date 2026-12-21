@@ -245,7 +245,39 @@ export interface ToduSyncApi {
   join(catalogId: string): Promise<SyncJoinResult>;
 }
 
+export type MinimumWeekOutcome = {
+  status: "met" | "partial" | "unverified" | "not-met";
+  detail: string;
+};
+
+export interface FocusProjectReviewPreview {
+  projectId: string;
+  summary: string;
+}
+
+export interface ReviewTaskScope {
+  projectId: string;
+  projectName: string;
+  periodLabel: string;
+  weekStart: string;
+  weekEnd: string;
+}
+
+export interface WeeklyPlanPreview {
+  weekStart: string;
+  markdown: string;
+  reviewMarkdown?: string;
+  projectProgress?: Record<string, string>;
+  focusProjectReviews?: FocusProjectReviewPreview[];
+  otherProjectProgress?: Record<string, string>;
+  minimumOutcomes?: Record<string, MinimumWeekOutcome>;
+}
+
 export interface ToduApi {
+  planning: {
+    available(): Promise<boolean>;
+    previewPlan(): Promise<WeeklyPlanPreview | null>;
+  };
   actor: ToduActorApi;
   project: ToduProjectApi;
   task: ToduTaskApi;
