@@ -275,6 +275,13 @@ export interface WeeklyPlanPreview {
 
 export interface ToduApi {
   planning: {
+    getQuarterReview(
+      period: string,
+    ): Promise<Result<import("@todu/core").QuarterReviewInput | null>>;
+    saveQuarterReview(
+      period: string,
+      input: import("@todu/core").QuarterReviewInput,
+    ): Promise<Result<null>>;
     getQuarter(period: string): Promise<Result<import("@todu/core").QuarterPlanInput | null>>;
     saveQuarter(
       period: string,

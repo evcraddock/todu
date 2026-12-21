@@ -55,7 +55,7 @@ export const CORE_DAEMON_NAMESPACE_METHODS = {
     "prepareWorkflowIntent",
     "confirmWorkflowIntent",
   ],
-  planning: ["getQuarter", "saveQuarter"],
+  planning: ["getQuarter", "saveQuarter", "getQuarterReview", "saveQuarterReview"],
   note: ["create", "list", "update", "delete"],
   recurring: [
     "create",

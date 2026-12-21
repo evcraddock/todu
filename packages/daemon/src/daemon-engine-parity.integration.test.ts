@@ -81,6 +81,48 @@ describe("daemon vs engine parity", () => {
     expect((await get("2027-Q2")).result).toBeNull();
   });
 
+  it("persists the original review separately from the current and next quarter plans", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const call = (method: string, params: Record<string, unknown>) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: "review-persistence",
+        method,
+        params,
+      });
+    const period = "2026-Q4";
+    const next = "2027-Q1";
+    const review = {
+      impression: "**A useful quarter**",
+      sections: [
+        {
+          id: "music",
+          name: "Music",
+          wentWell: "- Finished a demo",
+          couldImprove: "- Protect a practice slot",
+        },
+      ],
+    };
+    const plan = { focusProjects: [], goals: [] };
+    expect((await call("planning.saveQuarter", { period, input: plan })).result).toBeNull();
+    expect((await call("planning.saveQuarter", { period: next, input: plan })).result).toBeNull();
+    expect((await call("planning.saveQuarterReview", { period, input: review })).result).toBeNull();
+    expect(
+      (
+        await call("planning.saveQuarterReview", {
+          period,
+          input: { impression: "bad", sections: [{ id: "music" }] },
+        })
+      ).error,
+    ).toBeTruthy();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getQuarterReview", { period })).result).toEqual(review);
+    expect((await call("planning.getQuarterReview", { period: next })).result).toBeNull();
+    expect((await call("planning.getQuarter", { period })).result).toEqual(plan);
+    expect((await call("planning.getQuarter", { period: next })).result).toEqual(plan);
+  });
+
   it("matches project CRUD semantics for representative flow", async () => {
     if (!engine || !runtime) {
       throw new Error("Expected test harness to initialize engine and daemon runtime");

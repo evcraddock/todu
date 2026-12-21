@@ -4,6 +4,7 @@ import {
   err,
   ok,
   type QuarterPlanInput,
+  type QuarterReviewInput,
   type Result,
   storageError,
   validationError,
@@ -12,6 +13,8 @@ import {
 export interface PlanningNamespace {
   getQuarter(period: string): Promise<Result<QuarterPlanInput | null>>;
   saveQuarter(period: string, input: unknown): Promise<Result<null>>;
+  getQuarterReview(period: string): Promise<Result<QuarterReviewInput | null>>;
+  saveQuarterReview(period: string, input: unknown): Promise<Result<null>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -57,12 +60,58 @@ function parsePlan(input: unknown): QuarterPlanInput | null {
   return { focusProjects, goals };
 }
 
+function parseReview(input: unknown): QuarterReviewInput | null {
+  if (!isRecord(input) || typeof input.impression !== "string" || !Array.isArray(input.sections))
+    return null;
+  const sections: QuarterReviewInput["sections"] = [];
+  const ids = new Set<string>();
+  for (const section of input.sections) {
+    if (
+      !isRecord(section) ||
+      !nonEmpty(section.id) ||
+      !nonEmpty(section.name) ||
+      typeof section.wentWell !== "string" ||
+      typeof section.couldImprove !== "string" ||
+      ids.has(section.id)
+    )
+      return null;
+    ids.add(section.id);
+    sections.push({
+      id: section.id,
+      name: section.name,
+      wentWell: section.wentWell,
+      couldImprove: section.couldImprove,
+    });
+  }
+  return { impression: input.impression, sections };
+}
+
 export function createPlanningNamespace(
   catalog: DocHandle<CatalogDocument>,
   flush: () => Promise<void>,
 ): PlanningNamespace {
   const validPeriod = (period: string) => /^\d{4}-Q[1-4]$/.test(period);
   return {
+    async getQuarterReview(period) {
+      if (!validPeriod(period))
+        return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      return ok(catalog.doc()[`quarterReview:${period}`] ?? null);
+    },
+    async saveQuarterReview(period, input) {
+      if (!validPeriod(period))
+        return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      const review = parseReview(input);
+      if (!review) return err(validationError("input", "Invalid quarterly review"));
+      try {
+        catalog.change((doc) => {
+          doc[`quarterReview:${period}`] = review;
+        });
+        await flush();
+        return ok(null);
+      } catch {
+        return err(storageError("Could not persist the quarterly review"));
+      }
+    },
     async getQuarter(period) {
       if (!validPeriod(period))
         return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));

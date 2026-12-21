@@ -9,6 +9,10 @@ import { contextBridge, ipcRenderer } from "electron";
 const api = {
   planning: {
     previewPlan: () => ipcRenderer.invoke("todu:planning:preview-plan"),
+    getQuarterReview: (period: string) =>
+      ipcRenderer.invoke("todu:planning:get-quarter-review", period),
+    saveQuarterReview: (period: string, input: unknown) =>
+      ipcRenderer.invoke("todu:planning:save-quarter-review", period, input),
     getQuarter: (period: string) => ipcRenderer.invoke("todu:planning:get-quarter", period),
     saveQuarter: (period: string, input: unknown) =>
       ipcRenderer.invoke("todu:planning:save-quarter", period, input),

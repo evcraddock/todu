@@ -49,6 +49,10 @@ export function createDaemonIpcHandlers(
         return null;
       }
     },
+    "todu:planning:get-quarter-review": (_event, period) =>
+      invokeResult("planning.getQuarterReview", { period }),
+    "todu:planning:save-quarter-review": (_event, period, input) =>
+      invokeResult("planning.saveQuarterReview", { period, input }),
     "todu:planning:get-quarter": (_event, period) =>
       invokeResult("planning.getQuarter", { period }),
     "todu:planning:save-quarter": (_event, period, input) =>
