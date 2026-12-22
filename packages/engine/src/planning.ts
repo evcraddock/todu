@@ -10,12 +10,23 @@ import {
   type Result,
   storageError,
   validationError,
+  WEEKLY_RATINGS,
+  type WeekPlanInput,
+  type WeekReviewReport,
 } from "@todu/core";
 
-import { getQuarterEvidence } from "./quarter-review-evidence.js";
+import { getQuarterEvidence, getWeekEvidence, weekBounds } from "./quarter-review-evidence.js";
 import type { Todu } from "./todu.js";
 
 export interface PlanningNamespace {
+  getWeekPlan(period: string): Promise<Result<WeekPlanInput | null>>;
+  saveWeekPlan(period: string, input: unknown): Promise<Result<null>>;
+  getWeekReview(period: string): Promise<Result<WeekReviewReport | null>>;
+  saveWeekReview(period: string, input: unknown): Promise<Result<null>>;
+  getWeekEvidence(
+    period: string,
+    timezone: string,
+  ): Promise<Result<Awaited<ReturnType<typeof getWeekEvidence>>>>;
   getQuarterEvidence(
     period: string,
     timezone: string,
@@ -116,6 +127,64 @@ function parseReview(input: unknown): QuarterReviewInput | null {
   return review;
 }
 
+function isWeekPlan(input: unknown): input is WeekPlanInput {
+  if (
+    !isRecord(input) ||
+    typeof input.minimum !== "string" ||
+    input.minimum.length > 32_000 ||
+    !Array.isArray(input.taskIds) ||
+    input.taskIds.length > 500 ||
+    !input.taskIds.every(nonEmpty)
+  )
+    return false;
+  return (
+    Array.isArray(input.focusProjects) &&
+    input.focusProjects.every(
+      (project) =>
+        isRecord(project) &&
+        (project.intent === undefined ||
+          (typeof project.intent === "string" && project.intent.length <= 8_000)),
+    ) &&
+    parsePlan({ focusProjects: input.focusProjects, goals: [] }) !== null
+  );
+}
+
+function isWeekReview(input: unknown): input is WeekReviewReport {
+  if (
+    !isRecord(input) ||
+    !nonEmpty(input.overview) ||
+    typeof input.journal !== "string" ||
+    !nonEmpty(input.modelId) ||
+    !nonEmpty(input.generatedAt) ||
+    !Array.isArray(input.categories) ||
+    !Array.isArray(input.projects) ||
+    JSON.stringify(input).length > 100_000
+  )
+    return false;
+  return (
+    input.categories.every(
+      (category) =>
+        isRecord(category) &&
+        nonEmpty(category.id) &&
+        nonEmpty(category.name) &&
+        typeof category.summary === "string" &&
+        WEEKLY_RATINGS.some((rating) => rating === category.rating),
+    ) &&
+    input.projects.every(
+      (project) =>
+        isRecord(project) &&
+        nonEmpty(project.id) &&
+        nonEmpty(project.name) &&
+        typeof project.summary === "string" &&
+        typeof project.taskCount === "number" &&
+        Number.isInteger(project.taskCount) &&
+        project.taskCount >= 0 &&
+        Array.isArray(project.taskIds) &&
+        project.taskIds.every(nonEmpty),
+    )
+  );
+}
+
 export function createPlanningNamespace(
   catalog: DocHandle<CatalogDocument>,
   flush: () => Promise<void>,
@@ -123,7 +192,61 @@ export function createPlanningNamespace(
   getTodu: () => Pick<Todu, "note" | "habit" | "task">,
 ): PlanningNamespace {
   const validPeriod = (period: string) => /^\d{4}-Q[1-4]$/.test(period);
+  const validWeek = (period: string) => {
+    try {
+      weekBounds(period, "UTC");
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const invalidWeek = () => err(validationError("period", "Expected a Sunday start date"));
   return {
+    async getWeekPlan(period) {
+      return validWeek(period) ? ok(catalog.doc()[`weekPlan:${period}`] ?? null) : invalidWeek();
+    },
+    async saveWeekPlan(period, input) {
+      if (!validWeek(period)) return invalidWeek();
+      if (!isWeekPlan(input)) return err(validationError("input", "Invalid weekly plan"));
+      const { minimum, focusProjects, taskIds } = input;
+      try {
+        catalog.change((doc) => {
+          doc[`weekPlan:${period}`] = { minimum, focusProjects, taskIds: [...new Set(taskIds)] };
+        });
+        await flush();
+        return ok(null);
+      } catch {
+        return err(storageError("Could not save the weekly plan"));
+      }
+    },
+    async getWeekReview(period) {
+      return validWeek(period) ? ok(catalog.doc()[`weekReview:${period}`] ?? null) : invalidWeek();
+    },
+    async saveWeekReview(period, input) {
+      if (!validWeek(period)) return invalidWeek();
+      if (!isWeekReview(input)) return err(validationError("input", "Invalid weekly review"));
+      try {
+        catalog.change((doc) => {
+          doc[`weekReview:${period}`] = input;
+        });
+        await flush();
+        return ok(null);
+      } catch {
+        return err(storageError("Could not save the weekly review"));
+      }
+    },
+    async getWeekEvidence(period, timezone) {
+      try {
+        weekBounds(period, timezone);
+      } catch {
+        return err(validationError("period", "Expected a Sunday start date and valid timezone"));
+      }
+      try {
+        return ok(await getWeekEvidence(catalog, repo, getTodu(), period, timezone));
+      } catch {
+        return err(storageError("Could not load the week’s records"));
+      }
+    },
     async getQuarterEvidence(period, timezone) {
       if (!validPeriod(period))
         return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));

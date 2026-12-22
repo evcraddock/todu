@@ -258,6 +258,7 @@ export interface FocusProjectReviewPreview {
 }
 
 export interface ReviewTaskScope {
+  taskIds?: string[];
   projectId: string;
   projectName: string;
   periodLabel: string;
@@ -277,10 +278,18 @@ export interface WeeklyPlanPreview {
 
 export interface ToduApi {
   planning: {
+    getWeekPlan(period: string): Promise<Result<import("@todu/core").WeekPlanInput | null>>;
+    saveWeekPlan(period: string, input: import("@todu/core").WeekPlanInput): Promise<Result<null>>;
+    getWeekReview(period: string): Promise<Result<import("@todu/core").WeekReviewReport | null>>;
+    generateWeekReview(
+      period: string,
+      categories: import("@todu/core").LifeCategory[],
+    ): Promise<import("@todu/core").WeekReviewReport>;
+
     readWorkspace?(key: string): unknown;
     writeWorkspace?(key: string, value: unknown): boolean;
     goalChat(
-      input: import("@todu/core").QuarterGoalChatInput,
+      input: import("@todu/core").PlanningChatInput,
       requestId: string,
     ): Promise<import("@todu/core").QuarterGoalChatReply | null>;
     abortGoalChat(requestId: string): Promise<void>;

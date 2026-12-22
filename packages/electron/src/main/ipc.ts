@@ -52,6 +52,12 @@ export function createDaemonIpcHandlers(
     invokeDaemonRaw<T>(options.daemon, method, params);
 
   return {
+    "todu:planning:get-week-plan": (_event, period) =>
+      invokeResult("planning.getWeekPlan", { period }),
+    "todu:planning:save-week-plan": (_event, period, input) =>
+      invokeResult("planning.saveWeekPlan", { period, input }),
+    "todu:planning:get-week-review": (_event, period) =>
+      invokeResult("planning.getWeekReview", { period }),
     "todu:planning:preview-plan": async () => {
       if (app.isPackaged || !process.env.ELECTRON_RENDERER_URL) return null;
       try {

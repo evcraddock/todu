@@ -279,6 +279,7 @@ export function App(): ReactNode {
                 planningAssistantTarget={planningAssistantTarget}
                 onGoalStepChange={setGoalStepActive}
                 onShowPlanningAssistant={selectedView === "plan" ? agentPane.show : undefined}
+                onHideWeeklyPlanAgent={selectedView === "plan" ? agentPane.hide : undefined}
                 onOpenProject={(id) => handleNavigateToEntity("project", id)}
                 onViewTasks={(scope) => {
                   setReviewTaskScope(scope);

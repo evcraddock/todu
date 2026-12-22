@@ -117,7 +117,9 @@ listen((message) => {
     service = Promise.all([
       loadQuarterlyReviewPrompt(),
       readFile(new URL("./prompts/quarterly-goal-chat.md", import.meta.url), "utf8"),
-    ]).then(([review, goalChat]) =>
+      readFile(new URL("./prompts/weekly-review-v1.md", import.meta.url), "utf8"),
+      readFile(new URL("./prompts/weekly-minimum-chat.md", import.meta.url), "utf8"),
+    ]).then(([review, goalChat, weeklyReview, weeklyMinimumChat]) =>
       openAssistantService({
         directory: message.directory,
         models,
@@ -125,7 +127,9 @@ listen((message) => {
         workflows: new Map([
           ["chat", { extensions: [chat] }],
           ["quarterly-review", review],
+          ["weekly-review", { instructions: weeklyReview, version: "weekly-review-v1" }],
           ["quarterly-goal-chat", { instructions: goalChat }],
+          ["weekly-minimum-chat", { instructions: weeklyMinimumChat }],
         ]),
       }),
     );

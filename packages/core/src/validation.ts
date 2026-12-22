@@ -732,7 +732,7 @@ export function validateUpdateTaskInput(
     if (dateError) return dateError;
   }
 
-  if (input.scheduledDate !== undefined) {
+  if (input.scheduledDate != null) {
     const dateError = validateISODate("scheduledDate", input.scheduledDate);
     if (dateError) return dateError;
   }

@@ -3902,3 +3902,6 @@ button.detail-description {
   gap: 6px;
 }
 .life-category-list .input { flex: 1; min-width: 0; }
+
+.weekly-choice { display: block; margin-block: 6px; }
+.weekly-workflow details { margin-block: 12px; }

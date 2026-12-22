@@ -74,6 +74,7 @@ export function isQuarterReviewComplete(review: QuarterReviewInput | null | unde
 }
 
 export interface QuarterGoalChatInput {
+  mode?: "quarterly-goal";
   quarter: string;
   section: string;
   draft?: { outcome: string; success: string };
@@ -83,8 +84,59 @@ export interface QuarterGoalChatInput {
   messages: { role: "user" | "assistant"; text: string }[];
 }
 
+export interface WeekMinimumChatInput {
+  mode: "weekly-minimum";
+  weekStart: string;
+  weekEnd: string;
+  section: string;
+  draft: string;
+  focusProjects: string[];
+  projectIntents?: { name: string; intent: string }[];
+  activeProject?: { name: string; description?: string };
+  alignment?: {
+    quarter: string;
+    goals: QuarterPlanGoal[];
+    targets?: { id: string; name: string }[];
+  };
+  commitments: { title: string; dueDate?: string; scheduledDate?: string }[];
+  messages: QuarterGoalChatInput["messages"];
+}
+
+export type PlanningChatInput = QuarterGoalChatInput | WeekMinimumChatInput;
+
+export interface WeeklyPlanAdjustment {
+  target: string;
+  text: string;
+}
+
 export interface QuarterGoalChatReply {
   reply: string;
   goal?: string;
   signOfProgress?: string;
+  adjustments?: WeeklyPlanAdjustment[];
+}
+
+export interface WeekPlanInput {
+  minimum: string;
+  focusProjects: (QuarterPlanInput["focusProjects"][number] & { intent?: string })[];
+  taskIds: string[];
+}
+
+export const WEEKLY_RATINGS = [
+  "Excellent",
+  "On track",
+  "Needs attention",
+  "Insufficient evidence",
+  "Not a focus this week",
+  "No quarterly goal set",
+] as const;
+export type WeeklyRating = (typeof WEEKLY_RATINGS)[number];
+
+export interface WeekReviewReport {
+  overview: string;
+  journal: string;
+  categories: { id: string; name: string; rating: WeeklyRating; summary: string }[];
+  projects: { id: string; name: string; summary: string; taskCount: number; taskIds: string[] }[];
+  modelId: string;
+  generatedAt: string;
 }

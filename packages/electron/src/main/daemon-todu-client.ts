@@ -59,8 +59,19 @@ export function createDaemonToduClient(daemon: Pick<DaemonConnectionManager, "re
 
   const planning: Pick<
     Todu["planning"],
-    "getQuarter" | "getQuarterReview" | "saveQuarterReview" | "getQuarterEvidence"
+    | "getWeekEvidence"
+    | "getWeekPlan"
+    | "getWeekReview"
+    | "saveWeekReview"
+    | "getQuarter"
+    | "getQuarterReview"
+    | "saveQuarterReview"
+    | "getQuarterEvidence"
   > = {
+    getWeekPlan: (period) => invoke("planning.getWeekPlan", { period }),
+    getWeekReview: (period) => invoke("planning.getWeekReview", { period }),
+    saveWeekReview: (period, input) => invoke("planning.saveWeekReview", { period, input }),
+    getWeekEvidence: (period, timezone) => invoke("planning.getWeekEvidence", { period, timezone }),
     getQuarter: (period) => invoke("planning.getQuarter", { period }),
     getQuarterReview: (period) => invoke("planning.getQuarterReview", { period }),
     saveQuarterReview: (period, input) => invoke("planning.saveQuarterReview", { period, input }),

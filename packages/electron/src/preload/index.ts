@@ -8,6 +8,13 @@ import { contextBridge, ipcRenderer } from "electron";
  */
 const api = {
   planning: {
+    getWeekPlan: (period: string) => ipcRenderer.invoke("todu:planning:get-week-plan", period),
+    saveWeekPlan: (period: string, input: unknown) =>
+      ipcRenderer.invoke("todu:planning:save-week-plan", period, input),
+    getWeekReview: (period: string) => ipcRenderer.invoke("todu:planning:get-week-review", period),
+    generateWeekReview: (period: string, categories: unknown) =>
+      ipcRenderer.invoke("todu:planning:generate-week-review", period, categories),
+
     readWorkspace: (key: string) => ipcRenderer.sendSync("todu:planning:read-workspace", key),
     writeWorkspace: (key: string, value: unknown) =>
       ipcRenderer.sendSync("todu:planning:write-workspace", key, value),

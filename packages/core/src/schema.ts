@@ -33,6 +33,8 @@ import {
  */
 export interface CatalogDocument {
   /** Independent per-quarter keys avoid a shared map initialization during offline upgrades. */
+  [key: `weekPlan:${string}`]: import("./planning.js").WeekPlanInput | undefined;
+  [key: `weekReview:${string}`]: import("./planning.js").WeekReviewReport | undefined;
   [key: `quarterPlan:${string}`]: import("./planning.js").QuarterPlanInput | undefined;
   [key: `quarterReview:${string}`]: import("./planning.js").QuarterReviewInput | undefined;
 

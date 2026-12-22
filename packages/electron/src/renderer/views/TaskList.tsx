@@ -110,7 +110,9 @@ export function TaskList({
     const scopedTasks = projectTasks.filter(
       (task) =>
         (!reviewTaskScope ||
-          matchesReviewWeek(task, reviewTaskScope.weekStart, reviewTaskScope.weekEnd)) &&
+          (reviewTaskScope.taskIds
+            ? reviewTaskScope.taskIds.includes(task.id)
+            : matchesReviewWeek(task, reviewTaskScope.weekStart, reviewTaskScope.weekEnd))) &&
         inDateRange(task.scheduledDate, scheduledFrom, scheduledThrough) &&
         inDateRange(task.dueDate, dueFrom, dueThrough) &&
         matchesTaskAssignee(task, assignee),
@@ -200,10 +202,14 @@ export function TaskList({
           <summary>Search and filters</summary>
           <div className="review-task-rule" role="group" aria-label="Applied review filter">
             <strong>Review filter · {reviewTaskScope.periodLabel}</strong>
-            <p>
-              Scheduled in this range <strong>or</strong> last edited in this range and currently
-              Done or Canceled.
-            </p>
+            {reviewTaskScope.taskIds ? (
+              <p>Tasks used as evidence in the saved review.</p>
+            ) : (
+              <p>
+                Scheduled in this range <strong>or</strong> last edited in this range and currently
+                Done or Canceled.
+              </p>
+            )}
             <p className="review-task-rule-hint">The controls below narrow those results.</p>
           </div>
           {filterControls}

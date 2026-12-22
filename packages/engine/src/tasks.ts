@@ -655,7 +655,8 @@ export function createTaskNamespaces(
           !arraysEqual(input.assigneeActorIds, currentTask.assigneeActorIds)) ||
         (input.assignees !== undefined && !arraysEqual(input.assignees, currentTask.assignees)) ||
         (input.dueDate !== undefined && input.dueDate !== currentTask.dueDate) ||
-        (input.scheduledDate !== undefined && input.scheduledDate !== currentTask.scheduledDate) ||
+        (input.scheduledDate !== undefined &&
+          (input.scheduledDate ?? undefined) !== currentTask.scheduledDate) ||
         (externalId !== undefined && externalId !== currentTask.externalId) ||
         (sourceUrl !== undefined && sourceUrl !== currentTask.sourceUrl);
       const timestampChanged = input.updatedAt !== undefined && updatedAt !== currentTask.updatedAt;
@@ -801,7 +802,12 @@ export function createTaskNamespaces(
           if (input.dueDate !== undefined && input.dueDate !== task.dueDate) {
             task.dueDate = input.dueDate;
           }
-          if (input.scheduledDate !== undefined && input.scheduledDate !== task.scheduledDate) {
+          if (input.scheduledDate === null) {
+            if (task.scheduledDate !== undefined) delete task.scheduledDate;
+          } else if (
+            input.scheduledDate !== undefined &&
+            input.scheduledDate !== task.scheduledDate
+          ) {
             task.scheduledDate = input.scheduledDate;
           }
           if (externalId !== undefined && externalId !== task.externalId) {

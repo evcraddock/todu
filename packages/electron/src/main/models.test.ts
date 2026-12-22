@@ -282,6 +282,75 @@ describe("Pi agent runtime", () => {
     expect(send).toHaveBeenCalled();
   });
 
+  it("runs a weekly review using all configured categories and saves it once", async () => {
+    const faux = fauxProvider({ provider: "desktop-week-review", tokensPerSecond: Infinity });
+    const model = faux.getModel();
+    models.setProvider(faux.provider);
+    fs.writeFileSync(
+      path.join(desktop.userData, "agent-settings.json"),
+      JSON.stringify({
+        provider: model.provider,
+        modelId: model.id,
+        timezone: "America/Chicago",
+      }),
+    );
+    const ok = (value: unknown) => ({ ok: true, value });
+    let saved: unknown = null;
+    const save = vi.fn(async (_period, value) => {
+      saved = value;
+      return ok(null);
+    });
+    setupAgent(
+      {
+        planning: {
+          getWeekReview: async () => ok(saved),
+          getWeekPlan: async () => ok({ minimum: "Record a song", focusProjects: [], taskIds: [] }),
+          getQuarter: async () =>
+            ok({
+              goals: [
+                { id: "music", name: "Music", outcome: "Record a song", success: "One rough take" },
+              ],
+              focusProjects: [],
+            }),
+          getWeekEvidence: async () =>
+            ok({
+              completedTasks: [],
+              canceledTasks: [],
+              scheduledTasks: [],
+              journal: [],
+              habits: [],
+            }),
+          saveWeekReview: save,
+        },
+      } as unknown as Todu,
+      { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow,
+    );
+    faux.setResponses([
+      fauxAssistantMessage(
+        JSON.stringify({
+          overview: "Compared with the weekly plan.",
+          journal: "",
+          categories: [{ id: "music", rating: "On track", summary: "A rough take." }],
+          projects: [],
+        }),
+      ),
+    ]);
+    const generate = desktop.handlers.get("todu:planning:generate-week-review");
+    const categories = [
+      { id: "music", name: "Music" },
+      { id: "family", name: "Family" },
+    ];
+    const result = await generate?.(null, "2026-12-13", categories);
+    expect(result).toMatchObject({
+      categories: [
+        { id: "music", rating: "On track" },
+        { id: "family", rating: "No quarterly goal set" },
+      ],
+    });
+    expect(await generate?.(null, "2026-12-13", categories)).toEqual(result);
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it("answers goal chat through Durable without changing the plan or main chat", async () => {
     const faux = fauxProvider({ provider: "desktop-goal-chat", tokensPerSecond: Infinity });
     const model = faux.getModel();
@@ -322,6 +391,63 @@ describe("Pi agent runtime", () => {
       reply: "Try making it observable.",
       goal: "Make Contact findable on a phone.",
       signOfProgress: "Three readers find Contact without help.",
+    });
+    faux.setResponses([
+      fauxAssistantMessage(
+        JSON.stringify({
+          reply: "Protect the report deadline first.",
+          goal: "Send the report by Thursday.",
+          signOfProgress: "Not part of a weekly minimum.",
+        }),
+      ),
+    ]);
+    const weekly = await desktop.handlers.get("todu:planning:goal-chat")?.(
+      null,
+      {
+        mode: "weekly-minimum",
+        weekStart: "2026-12-20",
+        weekEnd: "2026-12-26",
+        section: "Minimum Successful Week",
+        draft: "",
+        focusProjects: ["Demo Website Refresh"],
+        commitments: [{ title: "Send report", dueDate: "2026-12-24" }],
+        messages: [{ role: "user", text: "Suggest a realistic minimum" }],
+      },
+      randomUUID(),
+    );
+    expect(weekly).toEqual({
+      reply: "Protect the report deadline first.",
+      goal: "Send the report by Thursday.",
+    });
+    faux.setResponses([
+      fauxAssistantMessage(
+        JSON.stringify({
+          reply: "The demo supports the quarter’s goal.",
+          adjustments: [
+            { target: "demo", text: "Ask three people to find Contact." },
+            { target: "unknown", text: "Do not attach this to the wrong project." },
+          ],
+        }),
+      ),
+    ]);
+    const check = await desktop.handlers.get("todu:planning:goal-chat")?.(
+      null,
+      {
+        mode: "weekly-minimum",
+        weekStart: "2026-12-20",
+        weekEnd: "2026-12-26",
+        section: "Quarterly goal check",
+        draft: "",
+        focusProjects: ["Demo"],
+        commitments: [],
+        alignment: { quarter: "2026-Q4", goals: [], targets: [{ id: "demo", name: "Demo" }] },
+        messages: [{ role: "user", text: "Check alignment" }],
+      },
+      randomUUID(),
+    );
+    expect(check).toEqual({
+      reply: "The demo supports the quarter’s goal.",
+      adjustments: [{ target: "demo", text: "Ask three people to find Contact." }],
     });
     expect(saveQuarter).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();

@@ -176,6 +176,79 @@ describe("daemon vs engine parity", () => {
     ).toBeUndefined();
   });
 
+  it("collects the prior Sunday–Saturday week by actual task transitions and planned dates", async () => {
+    const call = async (method: string, params: Record<string, unknown>) => {
+      const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });
+      expect(reply.error).toBeUndefined();
+      return reply.result as Record<string, unknown>;
+    };
+    const project = await call("project.create", { input: { name: "Weekly evidence" } });
+    const plan = {
+      minimum: "Send the report",
+      focusProjects: [{ id: project.id, name: "Weekly evidence", intent: "Publish the test page" }],
+      taskIds: [],
+    };
+    await call("planning.saveWeekPlan", { period: "2026-12-13", input: plan });
+    expect(await call("planning.getWeekPlan", { period: "2026-12-13" })).toEqual(plan);
+
+    const seed = async (title: string, scheduledDate?: string) =>
+      call("task.create", {
+        input: {
+          title,
+          projectId: project.id,
+          createdAt: "2026-12-12T17:00:00Z",
+          scheduledDate,
+        },
+      });
+    const completed = await seed("Completed that week", "2026-12-13");
+    await call("task.update", {
+      id: completed.id,
+      input: { status: "done", updatedAt: "2026-12-18T18:00:00Z" },
+    });
+    await call("task.update", {
+      id: completed.id,
+      input: { title: "Edited later", updatedAt: "2026-12-21T18:00:00Z" },
+    });
+    const canceled = await seed("Canceled that week");
+    await call("task.update", {
+      id: canceled.id,
+      input: { status: "canceled", updatedAt: "2026-12-20T04:00:00Z" },
+    });
+    const moved = await seed("Scheduled then moved out", "2026-12-19");
+    await call("task.update", {
+      id: moved.id,
+      input: { scheduledDate: "2026-12-21", updatedAt: "2026-12-20T09:00:00Z" },
+    });
+    const next = await seed("Completed in next week");
+    await call("task.update", {
+      id: next.id,
+      input: { status: "done", updatedAt: "2026-12-20T06:00:00Z" },
+    });
+    await call("note.create", {
+      input: { content: "Weekly journal", journal: true, createdAt: "2026-12-19T15:00:00Z" },
+    });
+    const evidence = await call("planning.getWeekEvidence", {
+      period: "2026-12-13",
+      timezone: "America/Chicago",
+    });
+    expect(evidence.completedTasks).toEqual([
+      expect.objectContaining({ source: completed.id, title: "Completed that week" }),
+    ]);
+    expect(evidence.canceledTasks).toEqual([expect.objectContaining({ source: canceled.id })]);
+    expect(evidence.scheduledTasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: completed.id, scheduledDate: "2026-12-13" }),
+        expect.objectContaining({
+          source: moved.id,
+          scheduledDate: "2026-12-19",
+          statusAtWeekEnd: "active",
+        }),
+      ]),
+    );
+    expect(evidence.journal).toEqual([expect.objectContaining({ content: "Weekly journal" })]);
+    expect(evidence.habits).toEqual([]);
+  });
+
   it("collects dated quarter evidence without confusing completion with later edits", async () => {
     const call = async (method: string, params: Record<string, unknown>) => {
       const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });

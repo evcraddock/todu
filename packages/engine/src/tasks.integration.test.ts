@@ -383,6 +383,25 @@ describe("task namespace", () => {
       expect(result.value.scheduledDate).toBe("2026-03-30");
     });
 
+    it("moves and clears the scheduled date without changing the deadline", async () => {
+      const created = await todu.task.create({
+        title: "Adjust schedule",
+        projectId,
+        dueDate: "2026-04-01",
+        scheduledDate: "2026-03-30",
+      });
+      if (!created.ok) throw new Error("Failed creating task");
+      const moved = await todu.task.update(created.value.id, { scheduledDate: "2026-03-31" });
+      expect(moved).toMatchObject({
+        ok: true,
+        value: { scheduledDate: "2026-03-31", dueDate: "2026-04-01" },
+      });
+      const cleared = await todu.task.update(created.value.id, { scheduledDate: null });
+      if (!cleared.ok) throw new Error("Failed clearing schedule");
+      expect(cleared.value.scheduledDate).toBeUndefined();
+      expect(cleared.value.dueDate).toBe("2026-04-01");
+    });
+
     it("creates a task with sync linkage fields", async () => {
       const result = await todu.task.create({
         title: "Synced Task",

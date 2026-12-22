@@ -1,4 +1,4 @@
-import type { QuarterGoalChatInput, QuarterGoalChatReply } from "@todu/core";
+import type { PlanningChatInput, QuarterGoalChatReply } from "@todu/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import { AgentComposer } from "./AgentComposer.js";
 import { MarkdownEditor } from "./MarkdownEditor.js";
@@ -7,9 +7,15 @@ export function GoalPlanningChat({
   context,
   onUse,
 }: {
-  context: Omit<QuarterGoalChatInput, "messages">;
+  context: PlanningChatInput extends infer Input
+    ? Input extends PlanningChatInput
+      ? Omit<Input, "messages">
+      : never
+    : never;
   onUse: (field: "outcome" | "success", value: string) => void;
 }) {
+  const forWeek = context.mode === "weekly-minimum";
+  const forProject = context.mode === "weekly-minimum" && Boolean(context.activeProject);
   const [messages, setMessages] = useState<
     Array<{
       id: number;
@@ -86,9 +92,20 @@ export function GoalPlanningChat({
   return (
     <div className="goal-planning-chat">
       <p className="planning-assistant-scope">{context.section}</p>
-      <div ref={transcript} className="goal-chat-thread" role="log" aria-label="Goal chat messages">
+      <div
+        ref={transcript}
+        className="goal-chat-thread"
+        role="log"
+        aria-label={forWeek ? "Weekly planning chat messages" : "Goal chat messages"}
+      >
         {messages.length === 0 && (
-          <p>Talk through what you want this quarter, or ask how you’ll know you made progress.</p>
+          <p>
+            {forProject
+              ? "Talk through what would move this project forward this week."
+              : forWeek
+                ? "Talk through what has to happen for this week to count as a success."
+                : "Talk through what you want this quarter, or ask how you’ll know you made progress."}
+          </p>
         )}
         {messages.map((message) => (
           <article
@@ -103,18 +120,24 @@ export function GoalPlanningChat({
             )}
             {message.proposal?.goal && (
               <div className="goal-chat-proposal">
-                <strong>Suggested goal</strong>
+                <strong>
+                  {forProject
+                    ? "Suggested outcome"
+                    : forWeek
+                      ? "Suggested minimum"
+                      : "Suggested goal"}
+                </strong>
                 <p>{message.proposal.goal}</p>
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => onUse("outcome", message.proposal?.goal ?? "")}
                 >
-                  Use goal
+                  {forWeek ? "Use suggestion" : "Use goal"}
                 </button>
               </div>
             )}
-            {message.proposal?.signOfProgress && (
+            {!forWeek && message.proposal?.signOfProgress && (
               <div className="goal-chat-proposal">
                 <strong>Suggested sign of progress</strong>
                 <p>{message.proposal.signOfProgress}</p>
@@ -138,8 +161,14 @@ export function GoalPlanningChat({
         {error && <p role="alert">{error}</p>}
       </div>
       <AgentComposer
-        label="Message goal assistant"
-        placeholder="Ask a question about this goal…"
+        label={forWeek ? "Message planning assistant" : "Message goal assistant"}
+        placeholder={
+          forProject
+            ? "Ask about this project…"
+            : forWeek
+              ? "Ask about this week…"
+              : "Ask a question about this goal…"
+        }
         value={input}
         onChange={setInput}
         onSend={() => void send()}
@@ -152,10 +181,16 @@ export function GoalPlanningChat({
             className="btn btn-secondary goal-chat-starter"
             disabled={sending}
             onClick={() =>
-              void send("Suggest a goal and a concrete sign of progress for this quarter.")
+              void send(
+                forProject
+                  ? "Suggest one realistic outcome for this Focus Project this week."
+                  : forWeek
+                    ? "Suggest a realistic Minimum Successful Week."
+                    : "Suggest a goal and a concrete sign of progress for this quarter.",
+              )
             }
           >
-            Suggest a goal
+            {forProject ? "Suggest an outcome" : forWeek ? "Suggest a minimum" : "Suggest a goal"}
           </button>
         }
       />

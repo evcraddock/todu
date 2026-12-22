@@ -15,6 +15,10 @@ export {
   isQuarterReviewComplete,
   type LifeCategory,
   parseLifeCategories,
+  WEEKLY_RATINGS,
+  type WeeklyRating,
+  type WeekPlanInput,
+  type WeekReviewReport,
 } from "./planning.js";
 export * from "./schema.js";
 export * from "./sync-provider.js";

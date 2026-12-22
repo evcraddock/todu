@@ -29,3 +29,33 @@ test("restores the selected quarter and unfinished goal exactly after reopening 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("persists weekly wizard state independently of quarter drafts", () => {
+  const directory = mkdtempSync(join(tmpdir(), "todu-week-workspace-"));
+  try {
+    const initial = openPlanningWorkspace(directory);
+    const draft = {
+      page: "edit",
+      step: 2,
+      draft: {
+        minimum: "Finish the report",
+        focusProjects: [{ id: "demo", name: "Demo" }],
+        taskIds: [],
+      },
+      projectFilter: { priority: "high" },
+    };
+    initial.write("week-selection", "2026-12-20");
+    initial.write("week:2026-12-20", draft);
+    initial.write("2026-Q4", { screen: "plan" });
+    const reopened = openPlanningWorkspace(directory);
+    expect(reopened.read("week-selection")).toBe("2026-12-20");
+    expect(reopened.read("week:2026-12-20")).toEqual(draft);
+    expect(reopened.read("week:2026-12-13")).toBeUndefined();
+    reopened.write("week:2026-12-20", null);
+    const afterFinish = openPlanningWorkspace(directory);
+    expect(afterFinish.read("week:2026-12-20")).toBeUndefined();
+    expect(afterFinish.read("2026-Q4")).toEqual({ screen: "plan" });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

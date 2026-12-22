@@ -7,11 +7,12 @@ import {
 } from "@todu/core/browser";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { FocusProjectPicker } from "../components/FocusProjectPicker.js";
 import { GoalPlanningChat } from "../components/GoalPlanningChat.js";
 import { MarkdownEditor } from "../components/MarkdownEditor.js";
-import { ProjectFilterBar } from "../components/ProjectFilterBar.js";
 import { QuarterPlanReport } from "../components/QuarterPlanReport.js";
 import { QuarterReviewReport, splitQuarterReview } from "../components/QuarterReviewReport.js";
+import { WeeklyWorkflow } from "../components/WeeklyWorkflow.js";
 import { useProjects, useTasks } from "../hooks/useTodu.js";
 import {
   categoriesForPlan,
@@ -23,6 +24,7 @@ import {
   writeQuarterWorkspace,
 } from "../lib/quarter-workspace.js";
 import { matchesReviewWeek } from "../lib/review-period-tasks.js";
+import { readSelectedWeek, writeSelectedWeek } from "../lib/week-workspace.js";
 import type {
   FocusProjectReviewPreview,
   MinimumWeekOutcome,
@@ -1148,65 +1150,19 @@ function QuarterPreview({
               Choose the projects you want to focus on this quarter. This list is for this quarter
               only and doesn’t change any project’s priority.
             </p>
-            <ProjectFilterBar filter={projectFilter} onFilterChange={setProjectFilter} />
-            <div className="quarter-walkthrough-options">
-              <section aria-label="Selected projects">
-                <h4>
-                  Selected{selectedProjects.length > 0 ? ` (${selectedProjects.length})` : ""}
-                </h4>
-                {selectedProjects.length === 0 ? (
-                  <p>No projects selected yet.</p>
-                ) : (
-                  <ul className="quarter-picker-list">
-                    {selectedProjects.map((project) => (
-                      <li key={project.id}>
-                        <span>{project.name}</span>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          aria-label={`Remove ${project.name}`}
-                          onClick={() =>
-                            setDraftFocusIds((ids) => ids.filter((id) => id !== project.id))
-                          }
-                        >
-                          Remove
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-              <section aria-label="Find projects">
-                <h4>{hasProjectFilter ? "Search results" : "Available projects"}</h4>
-                {isProjectSearchLoading ? (
-                  <p>Loading projects…</p>
-                ) : isProjectSearchError ? (
-                  <p>Couldn’t load projects.</p>
-                ) : candidates.length === 0 ? (
-                  <p>
-                    {hasProjectFilter
-                      ? "No unselected projects match your filters."
-                      : "No unselected projects."}
-                  </p>
-                ) : (
-                  <ul className="quarter-picker-list quarter-picker-results">
-                    {candidates.map((project) => (
-                      <li key={project.id}>
-                        <span>{project.name}</span>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          aria-label={`Add ${project.name}`}
-                          onClick={() => setDraftFocusIds((ids) => [...ids, project.id])}
-                        >
-                          Add
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
+            <FocusProjectPicker
+              projectFilter={projectFilter}
+              setProjectFilter={setProjectFilter}
+              selectedProjects={selectedProjects}
+              candidates={candidates}
+              hasProjectFilter={hasProjectFilter}
+              isProjectSearchLoading={isProjectSearchLoading}
+              isProjectSearchError={isProjectSearchError}
+              onAdd={({ id }) => setDraftFocusIds((ids) => [...ids, id])}
+              onRemove={(id) =>
+                setDraftFocusIds((ids) => ids.filter((selected) => selected !== id))
+              }
+            />
             <div className="quarter-suggestion-actions">
               <button
                 type="button"
@@ -1573,11 +1529,13 @@ export function ReviewView({
   onViewTasks,
   planningAssistantTarget,
   onShowPlanningAssistant,
+  onHideWeeklyPlanAgent,
   onGoalStepChange,
 }: {
   mode?: "Review" | "Plan";
   planningAssistantTarget?: HTMLElement | null;
   onShowPlanningAssistant?: () => void;
+  onHideWeeklyPlanAgent?: () => void;
   onGoalStepChange?: (active: boolean) => void;
   onOpenProject?: (projectId: string) => void;
   onViewTasks?: (scope: ReviewTaskScope) => void;
@@ -1589,11 +1547,14 @@ export function ReviewView({
   const [date, setDate] = useState(() => {
     const key = !isReview && period === "Quarter" ? readSelectedQuarter() : null;
     if (key) return new Date(Number(key.slice(0, 4)), (Number(key.at(-1)) - 1) * 3, 1);
-    return move("Week", new Date(), -1);
+    const week = !isReview ? readSelectedWeek() : null;
+    return week ? new Date(`${week}T12:00:00`) : move("Week", new Date(), -1);
   });
   useEffect(() => {
-    if (!isReview)
+    if (!isReview) {
       writeQuarterWorkspace("selection", period === "Quarter" ? quarterPeriodKey(date) : null);
+      if (period === "Week") writeSelectedWeek(dateKey(date));
+    }
   }, [date, period, isReview]);
   const [previewFor, setPreviewFor] = useState<string | null>(null);
   const label = describePeriod(period, date);
@@ -1624,7 +1585,13 @@ export function ReviewView({
             type="button"
             className={`tab-bar-item${item === period ? " tab-bar-item-active" : ""}`}
             aria-pressed={item === period}
-            onClick={() => setPeriod(item)}
+            onClick={() => {
+              if (!isReview && item === "Week" && period !== "Week") {
+                const week = readSelectedWeek();
+                if (week) setDate(new Date(`${week}T12:00:00`));
+              }
+              setPeriod(item);
+            }}
           >
             {item}
           </button>
@@ -1664,8 +1631,22 @@ export function ReviewView({
           previousQuarterKey={quarterPeriodKey(move("Quarter", date, -1))}
         />
       )}
+      {period === "Week" && !isReview && window.todu.planning.getWeekPlan && (
+        <WeeklyWorkflow
+          key={key}
+          weekStart={key}
+          weekEnd={weekEndKey}
+          preview={plan?.markdown}
+          planningAssistantTarget={planningAssistantTarget}
+          onShowPlanningAssistant={onShowPlanningAssistant}
+          onHideWeeklyPlanAgent={onHideWeeklyPlanAgent}
+          onGoalStepChange={onGoalStepChange}
+          onViewTasks={onViewTasks}
+        />
+      )}
       {period === "Week" &&
         !isReview &&
+        !window.todu.planning.getWeekPlan &&
         (plan ? (
           <WeeklyPlanSummary
             markdown={plan.markdown}
