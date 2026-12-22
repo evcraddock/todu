@@ -299,19 +299,36 @@ describe("Planning navigation", () => {
   });
 
   it.each([
-    { ended: false, reviewed: true, locked: false },
-    { ended: true, reviewed: false, locked: false },
-    { ended: true, reviewed: true, locked: true },
+    { ended: false, review: "complete", locked: false },
+    { ended: true, review: "none", locked: false },
+    { ended: true, review: "draft", locked: false },
+    { ended: true, review: "complete", locked: true },
   ])(
-    "locks edits only when the quarter has ended and been reviewed ($ended, $reviewed)",
-    async ({ ended, reviewed, locked }) => {
+    "locks only an ended quarter with a finished review ($ended, $review)",
+    async ({ ended, review, locked }) => {
       vi.mocked(window.todu.planning.getQuarter).mockResolvedValue({
         ok: true,
         value: { focusProjects: [], goals: [] },
       });
       vi.mocked(window.todu.planning.getQuarterReview).mockResolvedValue({
         ok: true,
-        value: reviewed ? { impression: "Saved review", sections: [] } : null,
+        value:
+          review === "none"
+            ? null
+            : {
+                impression: "Saved reflections",
+                sections: [],
+                ...(review === "complete"
+                  ? {
+                      analysis: {
+                        markdown: "Finished review",
+                        promptVersion: "test-v1",
+                        modelId: "test",
+                        generatedAt: "2026-12-22T12:00:00Z",
+                      },
+                    }
+                  : {}),
+              },
       });
       render(<App />);
       fireEvent.click(screen.getByRole("button", { name: "Plan" }));
@@ -322,6 +339,10 @@ describe("Planning navigation", () => {
       expect(Boolean(screen.queryByRole("button", { name: "Edit Focus Projects" }))).toBe(!locked);
       expect(Boolean(screen.queryByRole("button", { name: "Edit goals" }))).toBe(!locked);
       expect(Boolean(screen.queryByText(/This plan is read-only/))).toBe(locked);
+      if (review === "draft") {
+        fireEvent.click(screen.getByRole("button", { name: /^Resume Q[1-4] review$/ }));
+        expect(screen.getByRole("button", { name: "Save review" })).toBeTruthy();
+      }
     },
   );
 

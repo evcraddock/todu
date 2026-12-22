@@ -2,6 +2,7 @@ import type { DocHandle, Repo } from "@automerge/automerge-repo/slim";
 import {
   type CatalogDocument,
   err,
+  isQuarterReviewComplete,
   ok,
   type QuarterPlanInput,
   type QuarterReviewInput,
@@ -167,7 +168,7 @@ export function createPlanningNamespace(
       if (
         period < currentQuarter &&
         current[`quarterPlan:${period}`] &&
-        current[`quarterReview:${period}`]
+        isQuarterReviewComplete(current[`quarterReview:${period}`])
       ) {
         return err(
           validationError(

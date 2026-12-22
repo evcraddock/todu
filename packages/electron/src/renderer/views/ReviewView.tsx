@@ -1,5 +1,5 @@
 import type { QuarterPlanInput, QuarterReviewInput } from "@todu/core";
-import type { ProjectFilter, TaskStatus } from "@todu/core/browser";
+import { isQuarterReviewComplete, type ProjectFilter, type TaskStatus } from "@todu/core/browser";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { GoalPlanningChat } from "../components/GoalPlanningChat.js";
@@ -632,7 +632,7 @@ function QuarterPreview({
   const [priorPlan, setPriorPlan] = useState<QuarterPlanInput | null>(null);
   const [currentReview, setCurrentReview] = useState<QuarterReviewInput | null>(null);
   const [priorReview, setPriorReview] = useState<QuarterReviewInput | null>(null);
-  const planLocked = canReview && currentReview !== null;
+  const planLocked = canReview && isQuarterReviewComplete(currentReview);
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -674,7 +674,7 @@ function QuarterPreview({
         }
         const draft = readQuarterDraft(quarterKey);
         // A concurrent review may have locked an old plan since this device started editing.
-        const locked = Boolean(plan && canReview && currentNotes.value);
+        const locked = Boolean(plan && canReview && isQuarterReviewComplete(currentNotes.value));
         if (draft && !(locked && (draft.screen === "goals" || draft.screen === "planning"))) {
           setScreen(draft.screen);
           setStep(draft.step);
@@ -825,7 +825,7 @@ function QuarterPreview({
     setGenerationError(null);
     setReviewError(false);
     setStep(0);
-    setScreen(forPlan && review ? (review.analysis ? "ai" : "menu") : "intro");
+    setScreen(review ? (review.analysis ? "ai" : "menu") : "intro");
   }
 
   async function generateReview(period: string, input: QuarterReviewInput, previous: boolean) {
@@ -1328,7 +1328,7 @@ function QuarterPreview({
               )}
             </div>
             {planLocked && <p>This plan is read-only because the quarter has been reviewed.</p>}
-            {!currentReview && canReview && (
+            {canReview && !isQuarterReviewComplete(currentReview) && (
               <section className="quarter-ai-overview" aria-label={`${quarterKey} review`}>
                 <h4>{quarterKey} review</h4>
                 <button
@@ -1336,7 +1336,7 @@ function QuarterPreview({
                   className="btn btn-primary"
                   onClick={() => startReview(false)}
                 >
-                  Start {quarterKey.split("-")[1]} review
+                  {currentReview ? "Resume" : "Start"} {quarterKey.split("-")[1]} review
                 </button>
               </section>
             )}

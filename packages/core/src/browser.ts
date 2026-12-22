@@ -10,6 +10,7 @@
  */
 
 export * from "./constants.js";
+export { isQuarterReviewComplete } from "./planning.js";
 export * from "./schema.js";
 export * from "./sync-provider.js";
 export * from "./types.js";

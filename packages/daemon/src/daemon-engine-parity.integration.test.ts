@@ -123,7 +123,7 @@ describe("daemon vs engine parity", () => {
     expect((await call("planning.getQuarter", { period: next })).result).toEqual(plan);
   });
 
-  it("only blocks editing a quarter plan once the quarter has ended and has a review", async () => {
+  it("locks an ended quarter only after its finished review is persisted, including after restart", async () => {
     const call = (method: string, params: Record<string, unknown>) =>
       sendRequest(runtime!.config().socketPath, { id: method, method, params });
     const now = new Date();
@@ -131,6 +131,15 @@ describe("daemon vs engine parity", () => {
     const plan = { focusProjects: [], goals: [] };
     const edited = { focusProjects: [{ id: "test", name: "Test project" }], goals: [] };
     const review = { impression: "Test review", sections: [] };
+    const finished = {
+      ...review,
+      analysis: {
+        markdown: "Finished review",
+        promptVersion: "test-v1",
+        modelId: "test",
+        generatedAt: "2026-12-22T12:00:00Z",
+      },
+    };
     const past = "2000-Q1";
     for (const period of [past, current]) {
       expect((await call("planning.saveQuarter", { period, input: plan })).error).toBeUndefined();
@@ -139,6 +148,25 @@ describe("daemon vs engine parity", () => {
         (await call("planning.saveQuarterReview", { period, input: review })).error,
       ).toBeUndefined();
     }
+    expect(
+      (await call("planning.saveQuarter", { period: past, input: plan })).error,
+    ).toBeUndefined();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getQuarterReview", { period: past })).result).toEqual(review);
+    expect(
+      (await call("planning.saveQuarter", { period: past, input: edited })).error,
+    ).toBeUndefined();
+    for (const period of [past, current]) {
+      expect(
+        (await call("planning.saveQuarterReview", { period, input: finished })).error,
+      ).toBeUndefined();
+    }
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getQuarterReview", { period: past })).result).toEqual(finished);
     const blocked = await call("planning.saveQuarter", { period: past, input: plan });
     expect(blocked.error).toBeTruthy();
     expect((await call("planning.getQuarter", { period: past })).result).toEqual(edited);

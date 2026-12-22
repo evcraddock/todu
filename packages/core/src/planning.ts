@@ -28,6 +28,11 @@ export interface QuarterReviewInput {
   }[];
 }
 
+/** Saved reflections are still a draft until the review analysis has been saved. */
+export function isQuarterReviewComplete(review: QuarterReviewInput | null | undefined): boolean {
+  return Boolean(review?.analysis?.markdown.trim());
+}
+
 export interface QuarterGoalChatInput {
   quarter: string;
   section: string;
