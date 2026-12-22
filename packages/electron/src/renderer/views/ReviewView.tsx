@@ -1,5 +1,10 @@
 import type { QuarterPlanInput, QuarterReviewInput } from "@todu/core";
-import { isQuarterReviewComplete, type ProjectFilter, type TaskStatus } from "@todu/core/browser";
+import {
+  isQuarterReviewComplete,
+  type LifeCategory,
+  type ProjectFilter,
+  type TaskStatus,
+} from "@todu/core/browser";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { GoalPlanningChat } from "../components/GoalPlanningChat.js";
@@ -9,6 +14,10 @@ import { QuarterPlanReport } from "../components/QuarterPlanReport.js";
 import { QuarterReviewReport, splitQuarterReview } from "../components/QuarterReviewReport.js";
 import { useProjects, useTasks } from "../hooks/useTodu.js";
 import {
+  categoriesForPlan,
+  LIFE_CATEGORIES_CHANGED,
+  orderLifeCategories,
+  readLifeCategories,
   readQuarterWorkspace,
   readSelectedQuarter,
   writeQuarterWorkspace,
@@ -502,8 +511,6 @@ const quarterSectionCopy: Record<
   ],
 };
 
-const quarterTopics = ["Music", "Family", "Work", "Education", "Health", "Finance"] as const;
-
 type QuarterReviewScreen =
   | "intro"
   | "menu"
@@ -569,6 +576,7 @@ function SavedReviewNotes({
 const draftScreens = ["intro", "menu", "went-well", "improve", "goals", "planning", "ai"] as const;
 
 interface QuarterDraft {
+  lifeCategories?: LifeCategory[];
   screen: (typeof draftScreens)[number];
   step: number;
   reflectionForPlan: boolean;
@@ -607,6 +615,13 @@ function QuarterPreview({
 }) {
   const [screen, setScreen] = useState<QuarterReviewScreen>("unplanned");
   const [step, setStep] = useState(0);
+  const [lifeCategories, setLifeCategories] = useState(readLifeCategories);
+  const [configuredCategories, setConfiguredCategories] = useState(readLifeCategories);
+  useEffect(() => {
+    const refresh = () => setConfiguredCategories(readLifeCategories());
+    window.addEventListener(LIFE_CATEGORIES_CHANGED, refresh);
+    return () => window.removeEventListener(LIFE_CATEGORIES_CHANGED, refresh);
+  }, []);
   const [reflectionForPlan, setReflectionForPlan] = useState(false);
   const [impression, setImpression] = useState("");
   const [goals, setGoals] = useState<Record<string, { outcome: string; success: string }>>({});
@@ -663,6 +678,7 @@ function QuarterPreview({
         if (plan) {
           const ids = plan.focusProjects.map((project) => project.id);
           setSavedPlan(plan);
+          setLifeCategories(categoriesForPlan(plan));
           setFocusIds(ids);
           setDraftFocusIds(ids);
           setGoals(
@@ -678,6 +694,7 @@ function QuarterPreview({
         if (draft && !(locked && (draft.screen === "goals" || draft.screen === "planning"))) {
           setScreen(draft.screen);
           setStep(draft.step);
+          if (draft.lifeCategories?.length) setLifeCategories(draft.lifeCategories);
           setReflectionForPlan(draft.reflectionForPlan);
           setImpression(draft.impression);
           setNotes(draft.notes);
@@ -714,6 +731,7 @@ function QuarterPreview({
           draftFocusIds,
           focusIds,
           projectFilter,
+          lifeCategories,
         };
         writeQuarterWorkspace(quarterKey, draft);
       }
@@ -733,6 +751,7 @@ function QuarterPreview({
     draftFocusIds,
     focusIds,
     projectFilter,
+    lifeCategories,
   ]);
 
   const allProjects = (projects ?? [])
@@ -746,20 +765,18 @@ function QuarterPreview({
   const candidates = (matchingProjects ?? [])
     .filter((project) => !draftFocusIds.includes(project.id))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const topics = quarterTopics.map((topic) => ({
-    id: topic.toLowerCase(),
-    name: topic,
-    isProject: false,
-  }));
+  const topics = lifeCategories.map((category) => ({ ...category, isProject: false }));
   const areas = [
     ...focusProjects.map((project) => ({ id: project.id, name: project.name, isProject: true })),
     ...topics,
   ];
   const walkthrough = screen === "went-well" || screen === "improve" ? screen : null;
-  const reviewProjects = (reflectionForPlan ? priorPlan : savedPlan)?.focusProjects ?? [];
+  const reviewPlan = reflectionForPlan ? priorPlan : savedPlan;
+  const reviewProjects = reviewPlan?.focusProjects ?? [];
+  const reviewCategories = reviewPlan ? categoriesForPlan(reviewPlan) : lifeCategories;
   const reviewAreas = [
     ...reviewProjects.map((project) => ({ ...project, isProject: true })),
-    ...topics,
+    ...reviewCategories.map((category) => ({ ...category, isProject: false })),
   ];
   const stepAreas = walkthrough ? reviewAreas : areas;
   const displayedReview = reflectionForPlan ? priorReview : currentReview;
@@ -774,8 +791,17 @@ function QuarterPreview({
   }, [screen, onShowPlanningAssistant, onGoalStepChange]);
   const pass = screen === "improve" ? 1 : 0;
   const prompt = walkthrough ? quarterPrompts[pass] : null;
-  const sectionCopy = (quarterSectionCopy[area.isProject ? "project" : area.id] ??
-    quarterSectionCopy.project)[pass];
+  const sectionCopy =
+    quarterSectionCopy[area.isProject ? "project" : area.id]?.[pass] ??
+    (pass === 0
+      ? {
+          guidance: `What felt worthwhile in ${area.name}? Think about what helped.`,
+          placeholder: "An example of what went well…",
+        }
+      : {
+          guidance: `What would you change about ${area.name} next quarter?`,
+          placeholder: "One change you’d like to try…",
+        });
   const reflectionPrompt = area.isProject
     ? pass === 0
       ? `What went well with ${area.name}?`
@@ -809,6 +835,7 @@ function QuarterPreview({
                       : area.name;
 
   function startReview(forPlan: boolean) {
+    if (screen === "unplanned") setLifeCategories(readLifeCategories());
     setReflectionForPlan(forPlan);
     const review = forPlan ? priorReview : currentReview;
     setCompleted({ "went-well": Boolean(review), improve: Boolean(review) });
@@ -912,6 +939,7 @@ function QuarterPreview({
     setSaving(true);
     setSaveError(false);
     const input: QuarterPlanInput = {
+      lifeCategories,
       focusProjects: focusProjects.map(({ id, name }) => ({ id, name })),
       goals: areas.flatMap(({ id, name }) => {
         const goal = goals[id];
@@ -1301,7 +1329,11 @@ function QuarterPreview({
           <>
             <QuarterPlanReport
               focusProjects={savedPlan?.focusProjects ?? focusProjects}
-              sections={topics}
+              sections={
+                planLocked
+                  ? lifeCategories
+                  : orderLifeCategories(lifeCategories, configuredCategories)
+              }
               goals={goals}
             />
             <div className="quarter-suggestion-actions">
@@ -1318,7 +1350,22 @@ function QuarterPreview({
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => {
-                      setStep(0);
+                      const ids = new Set(lifeCategories.map(({ id }) => id));
+                      const names = new Set(lifeCategories.map(({ name }) => name.toLowerCase()));
+                      const preferences = readLifeCategories();
+                      const added = preferences.filter(
+                        ({ id, name }) => !ids.has(id) && !names.has(name.toLowerCase()),
+                      );
+                      const ordered = orderLifeCategories(
+                        [...lifeCategories, ...added],
+                        preferences,
+                      );
+                      setLifeCategories(ordered);
+                      setStep(
+                        added.length
+                          ? focusProjects.length + ordered.findIndex(({ id }) => id === added[0].id)
+                          : 0,
+                      );
                       setScreen("planning");
                     }}
                   >

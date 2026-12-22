@@ -4,6 +4,7 @@ import {
   err,
   isQuarterReviewComplete,
   ok,
+  parseLifeCategories,
   type QuarterPlanInput,
   type QuarterReviewInput,
   type Result,
@@ -65,7 +66,10 @@ function parsePlan(input: unknown): QuarterPlanInput | null {
     goalIds.add(goal.id);
     goals.push({ id: goal.id, name: goal.name, outcome: goal.outcome, success: goal.success });
   }
-  return { focusProjects, goals };
+  const lifeCategories =
+    input.lifeCategories === undefined ? undefined : parseLifeCategories(input.lifeCategories);
+  if (lifeCategories === null || lifeCategories?.some(({ id }) => projectIds.has(id))) return null;
+  return { focusProjects, goals, ...(lifeCategories ? { lifeCategories } : {}) };
 }
 
 function parseReview(input: unknown): QuarterReviewInput | null {

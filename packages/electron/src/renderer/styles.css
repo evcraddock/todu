@@ -3887,3 +3887,18 @@ button.detail-description {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.life-category-list {
+  display: grid;
+  max-width: 38rem;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+}
+.life-category-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.life-category-list .input { flex: 1; min-width: 0; }

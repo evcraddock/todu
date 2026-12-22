@@ -62,6 +62,7 @@ describe("daemon vs engine parity", () => {
       ],
     };
     const second = {
+      lifeCategories: [{ id: "music", name: "Creative life" }],
       focusProjects: [],
       goals: [
         { id: "music", name: "Music", outcome: "Record a demo", success: "One full rough take" },

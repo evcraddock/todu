@@ -702,4 +702,30 @@ describe("SettingsView", () => {
     expect(screen.queryByText("Actors")).toBeNull();
     expect(actorList).not.toHaveBeenCalled();
   });
+  it("adds, renames, moves, and saves life categories with stable IDs", async () => {
+    const writeWorkspace = vi.fn().mockReturnValue(true);
+    Object.assign(window.todu, { planning: { writeWorkspace } });
+    render(<SettingsView themePreference="system" onThemeChange={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Planning" }));
+    const form = within(screen.getByRole("form", { name: "Life categories" }));
+    fireEvent.change(form.getByRole("textbox", { name: "Category 1" }), {
+      target: { value: "Creative life" },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Add category" }));
+    fireEvent.change(form.getByRole("textbox", { name: "Category 7" }), {
+      target: { value: "Friends & Community" },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Move category 7 up" }));
+    fireEvent.click(form.getByRole("button", { name: "Remove category 7" }));
+    fireEvent.click(form.getByRole("button", { name: "Save categories" }));
+    expect(await form.findByText("Life categories saved.")).toBeTruthy();
+    expect(writeWorkspace).toHaveBeenCalledWith("categories", [
+      { id: "music", name: "Creative life" },
+      { id: "family", name: "Family" },
+      { id: "work", name: "Work" },
+      { id: "education", name: "Education" },
+      { id: "health", name: "Health" },
+      { id: expect.stringMatching(/^life-/), name: "Friends & Community" },
+    ]);
+  });
 });

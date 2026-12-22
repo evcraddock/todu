@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.js";
 
@@ -526,6 +526,85 @@ describe("Planning navigation", () => {
     );
     expect(priorQuarter).not.toBe(vi.mocked(window.todu.planning.getQuarter).mock.calls[0][0]);
   });
+
+  it("uses Settings order in the open saved plan and goal wizard", async () => {
+    const music = { id: "music", name: "Music" };
+    const social = { id: "life-social", name: "Social" };
+    let preferences = [music, social];
+    window.todu.planning.readWorkspace = (key) => (key === "categories" ? preferences : undefined);
+    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        focusProjects: [],
+        lifeCategories: [music, social],
+        goals: [
+          { ...music, outcome: "Learn trumpet", success: "Play a tune" },
+          { ...social, outcome: "Host dinner", success: "Pick a date" },
+        ],
+      },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    let goals = within(await screen.findByRole("region", { name: "Goals", exact: true }));
+    expect(goals.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+      "Goals",
+      "Music",
+      "Social",
+    ]);
+    preferences = [social, music];
+    act(() => {
+      window.dispatchEvent(new Event("todu:life-categories-changed"));
+    });
+    goals = within(screen.getByRole("region", { name: "Goals", exact: true }));
+    expect(goals.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+      "Goals",
+      "Social",
+      "Music",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit goals" }));
+    expect(screen.getByRole("heading", { name: "Social" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    expect(screen.getByRole("heading", { name: "Music" })).toBeTruthy();
+  });
+
+  it("adds newly configured categories when editing an unlocked saved plan", async () => {
+    const oldGoal = {
+      id: "music",
+      name: "Music",
+      outcome: "Learn trumpet",
+      success: "Play a tune",
+    };
+    const newCategory = { id: "life-social", name: "Social" };
+    window.todu.planning.readWorkspace = (key) =>
+      key === "categories" ? [{ id: "music", name: "Music" }, newCategory] : undefined;
+    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        focusProjects: [],
+        lifeCategories: [{ id: "music", name: "Music" }],
+        goals: [oldGoal],
+      },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit goals" }));
+    expect(screen.getByRole("heading", { name: "Social" })).toBeTruthy();
+    const finish = screen.getByRole("button", { name: "Finish plan" });
+    fireEvent.click(finish);
+    await waitFor(() =>
+      expect(window.todu.planning.saveQuarter).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          goals: [oldGoal],
+          lifeCategories: [{ id: "music", name: "Music" }, newCategory],
+        }),
+      ),
+    );
+  });
+
   it("opens a saved quarter and goal step on app launch", async () => {
     window.todu.planning.readWorkspace = (key) => {
       if (key === "selection") return "2027-Q1";
@@ -533,6 +612,10 @@ describe("Planning navigation", () => {
         return {
           screen: "planning",
           step: 1,
+          lifeCategories: [
+            { id: "music", name: "Music" },
+            { id: "family", name: "Family" },
+          ],
           reflectionForPlan: true,
           impression: "",
           notes: {},

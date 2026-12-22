@@ -10,7 +10,12 @@
  */
 
 export * from "./constants.js";
-export { isQuarterReviewComplete } from "./planning.js";
+export {
+  DEFAULT_LIFE_CATEGORIES,
+  isQuarterReviewComplete,
+  type LifeCategory,
+  parseLifeCategories,
+} from "./planning.js";
 export * from "./schema.js";
 export * from "./sync-provider.js";
 export * from "./types.js";

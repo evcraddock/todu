@@ -15,10 +15,12 @@ test("restores the selected quarter and unfinished goal exactly after reopening 
       goals: { test: "draft" },
     };
     initial.write("selection", "2027-Q1");
+    initial.write("categories", [{ id: "music", name: "Creative life" }]);
     initial.write("2027-Q1", draft);
     initial.write("2026-Q4", { screen: "menu", step: 0 });
     const reopened = openPlanningWorkspace(directory);
     expect(reopened.read("selection")).toBe("2027-Q1");
+    expect(reopened.read("categories")).toEqual([{ id: "music", name: "Creative life" }]);
     expect(reopened.read("2027-Q1")).toEqual(draft);
     reopened.write("2027-Q1", null);
     expect(openPlanningWorkspace(directory).read("2027-Q1")).toBeNull();
