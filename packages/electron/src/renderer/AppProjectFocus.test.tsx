@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.js";
 
@@ -98,7 +98,6 @@ vi.mock("./views/JournalView.js", () => ({ JournalView: () => null }));
 vi.mock("./views/LabelsView.js", () => ({ LabelsView: () => null }));
 vi.mock("./views/RecurringView.js", () => ({ RecurringView: () => null }));
 vi.mock("./views/SettingsView.js", () => ({ SettingsView: () => null }));
-vi.mock("./components/AgentPane.js", () => ({ AgentPane: () => null }));
 vi.mock("./components/StatusBar.js", () => ({ StatusBar: () => null }));
 vi.mock("./components/ToastContainer.js", () => ({
   ToastContainer: () => null,
@@ -110,15 +109,27 @@ vi.mock("./hooks/useTheme.js", () => ({
 vi.mock("./hooks/useSidebar.js", () => ({
   useSidebar: () => ({ mode: "expanded", cssWidth: 240, toggleHidden: vi.fn() }),
 }));
-vi.mock("./hooks/useAgentPane.js", () => ({ useAgentPane: () => ({ toggle: vi.fn() }) }));
 
 beforeEach(() => {
+  localStorage.clear();
   Object.defineProperty(window, "todu", {
     configurable: true,
     value: {
       on: vi.fn(() => vi.fn()),
+      agent: {
+        onModelChanged: vi.fn(() => vi.fn()),
+        modelLabel: vi.fn().mockResolvedValue("Test planning model"),
+      },
       project: { list: vi.fn().mockResolvedValue({ ok: true, value: [] }) },
       planning: {
+        generateQuarterReview: vi.fn().mockResolvedValue({
+          markdown: "The review is grounded in the saved quarter.",
+          promptVersion: "quarterly-review-v1",
+          modelId: "test-model",
+          generatedAt: "2026-12-22T12:00:00.000Z",
+        }),
+        goalChat: vi.fn().mockResolvedValue({ reply: "Try recording one complete demo." }),
+        abortGoalChat: vi.fn().mockResolvedValue(undefined),
         getQuarter: vi.fn().mockResolvedValue({ ok: true, value: null }),
         getQuarterReview: vi.fn().mockResolvedValue({ ok: true, value: null }),
         saveQuarterReview: vi.fn().mockResolvedValue({ ok: true, value: null }),
@@ -221,7 +232,7 @@ describe("Planning navigation", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Ship a draft")).toBeNull();
   });
-  it("reopens the prior review from a saved plan, with the two passes rendered separately", async () => {
+  it("keeps the previous quarter’s review off the saved plan", async () => {
     const input = { focusProjects: [], goals: [] };
     const review = {
       impression: "**Quarter reflection**",
@@ -241,22 +252,12 @@ describe("Planning navigation", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
-    const showReview = await screen.findByRole("button", { name: /^View .* review$/ });
-    expect(showReview.getAttribute("aria-expanded")).toBe("false");
+    expect(await screen.findByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^View .* review$/ })).toBeNull();
     expect(screen.queryByText("Quarter reflection")).toBeNull();
-    fireEvent.click(showReview);
-    expect(screen.getByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
-    expect(screen.getByText("Quarter reflection").tagName).toBe("STRONG");
-    expect(screen.getByRole("heading", { name: "What went well" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "What could improve" })).toBeTruthy();
-    expect(screen.getByText("Finished a rough take.")).toBeTruthy();
-    expect(screen.getByText("Set aside a shorter practice slot.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Hide .* review$/ }));
-    expect(screen.queryByText("Quarter reflection")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
   });
 
-  it("shows the selected quarter’s saved review below its plan by default", async () => {
+  it("switches between a quarter’s plan and review without showing both", async () => {
     vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
       ok: true,
       value: { focusProjects: [], goals: [] },
@@ -278,8 +279,12 @@ describe("Planning navigation", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
-    expect(await screen.findByText("Own quarter impression")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
+    expect(screen.queryByText("Own quarter impression")).toBeNull();
+    const switcher = within(screen.getByRole("group", { name: "Quarter view" }));
+    fireEvent.click(switcher.getByRole("button", { name: "Review" }));
+    expect(screen.getByText("Own quarter impression")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Focus Projects" })).toBeNull();
     const wins = screen.getByText("What went well", { selector: "summary" });
     const improvements = screen.getByText("What could improve", { selector: "summary" });
     expect(wins.closest("details")?.open).toBe(false);
@@ -288,9 +293,59 @@ describe("Planning navigation", () => {
     expect(wins.closest("details")?.open).toBe(true);
     expect(screen.getByText("Recorded a rough take.").closest("details")).toBe(wins.parentElement);
     expect(improvements.closest("details")?.open).toBe(false);
+    fireEvent.click(switcher.getByRole("button", { name: "Plan" }));
+    expect(screen.getByRole("heading", { name: "Focus Projects" })).toBeTruthy();
+    expect(screen.queryByText("Own quarter impression")).toBeNull();
   });
 
-  it("opens prior-quarter reflections for editing even if there is a saved review", async () => {
+  it.each([
+    { ended: false, reviewed: true, locked: false },
+    { ended: true, reviewed: false, locked: false },
+    { ended: true, reviewed: true, locked: true },
+  ])(
+    "locks edits only when the quarter has ended and been reviewed ($ended, $reviewed)",
+    async ({ ended, reviewed, locked }) => {
+      vi.mocked(window.todu.planning.getQuarter).mockResolvedValue({
+        ok: true,
+        value: { focusProjects: [], goals: [] },
+      });
+      vi.mocked(window.todu.planning.getQuarterReview).mockResolvedValue({
+        ok: true,
+        value: reviewed ? { impression: "Saved review", sections: [] } : null,
+      });
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Today" }));
+      if (ended) fireEvent.click(screen.getByRole("button", { name: "Previous quarter" }));
+      await screen.findByRole("heading", { name: "Quarter plan", exact: true });
+      expect(Boolean(screen.queryByRole("button", { name: "Edit Focus Projects" }))).toBe(!locked);
+      expect(Boolean(screen.queryByRole("button", { name: "Edit goals" }))).toBe(!locked);
+      expect(Boolean(screen.queryByText(/This plan is read-only/))).toBe(locked);
+    },
+  );
+
+  it("restores the exact review step after reopening Plan", async () => {
+    const setup = () => {
+      const view = render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+      return view;
+    };
+    let view = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start planning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Start What went well" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    expect(screen.getByText(/2\s+of\s+6/)).toBeTruthy();
+    view.unmount();
+    view = setup();
+    expect(await screen.findByText(/2\s+of\s+6/)).toBeTruthy();
+    expect(window.todu.planning.generateQuarterReview).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("resumes at Continue when prior-quarter reflections already exist", async () => {
     vi.mocked(window.todu.planning.getQuarterReview)
       .mockResolvedValueOnce({ ok: true, value: null })
       .mockResolvedValueOnce({
@@ -310,12 +365,8 @@ describe("Planning navigation", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
-    fireEvent.click(await screen.findByRole("button", { name: "Start planning" }));
-    expect(screen.getByRole("heading", { name: "Overall impression" })).toBeTruthy();
-    expect(
-      screen.getByText("Existing quarter impression").closest('[contenteditable="true"]'),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Resume review" }));
+    expect(screen.queryByRole("heading", { name: "Overall impression" })).toBeNull();
     expect(screen.getByRole("button", { name: "Revisit what went well" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Revisit what could improve" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Continue", exact: true })).toBeTruthy();
@@ -344,6 +395,10 @@ describe("Planning navigation", () => {
     expect(screen.queryByRole("button", { name: "Save and preview AI review" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Continue", exact: true }));
     expect(await screen.findByRole("heading", { name: "AI review", exact: true })).toBeTruthy();
+    expect(await screen.findByText("The review is grounded in the saved quarter.")).toBeTruthy();
+    expect(window.todu.planning.generateQuarterReview).toHaveBeenCalledWith(
+      vi.mocked(window.todu.planning.getQuarterReview).mock.calls[1][0],
+    );
     fireEvent.click(screen.getByRole("button", { name: "Choose Focus Projects" }));
     expect(
       await screen.findByRole("heading", { name: "Focus Projects", exact: true }),
@@ -391,6 +446,56 @@ describe("Planning navigation", () => {
     await waitFor(() => expect(continuePlanning.disabled).toBe(false));
     fireEvent.click(continuePlanning);
     expect(screen.getByRole("heading", { name: "Set quarter goals" })).toBeTruthy();
+
+    const assistant = screen.getByRole("region", { name: "Planning Assistant" });
+    const main = screen.getByRole("main");
+    expect(within(main).queryByRole("log", { name: "Goal chat messages" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Agent", exact: true })).toBeNull();
+    expect(await within(assistant).findByText("Test planning model")).toBeTruthy();
+    const composer = within(assistant).getByRole("textbox", { name: "Message goal assistant" });
+    fireEvent.change(composer, { target: { value: "An unsent follow-up" } });
+    fireEvent.click(within(assistant).getByRole("button", { name: "Suggest a goal" }));
+    expect(await within(assistant).findByText("Try recording one complete demo.")).toBeTruthy();
+    expect((composer as HTMLTextAreaElement).value).toBe("An unsent follow-up");
+    expect(window.todu.planning.goalChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        section: "Music",
+        messages: [
+          {
+            role: "user",
+            text: "Suggest a goal and a concrete sign of progress for this quarter.",
+          },
+        ],
+      }),
+      expect.any(String),
+    );
+    expect(window.todu.planning.saveQuarter).not.toHaveBeenCalled();
+
+    const pendingReply = Promise.withResolvers<null>();
+    vi.mocked(window.todu.planning.goalChat).mockReturnValueOnce(pendingReply.promise);
+    vi.mocked(window.todu.planning.abortGoalChat).mockImplementationOnce(async () => {
+      pendingReply.resolve(null);
+    });
+    fireEvent.click(within(assistant).getByRole("button", { name: "Send" }));
+    const stop = await within(assistant).findByRole("button", { name: "Stop" });
+    fireEvent.click(stop);
+    await within(assistant).findByRole("button", { name: "Send" });
+    expect(window.todu.planning.abortGoalChat).toHaveBeenCalledWith(
+      vi.mocked(window.todu.planning.goalChat).mock.lastCall?.[1],
+    );
+    expect((composer as HTMLTextAreaElement).value).toBe("An unsent follow-up");
+    expect(within(assistant).queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    expect(within(assistant).getByText("Family")).toBeTruthy();
+    expect(within(assistant).queryByText("Try recording one complete demo.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Projects", exact: true }));
+    expect(screen.queryByRole("region", { name: "Planning Assistant" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Agent", exact: true })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Message agent" })).toBeTruthy();
+    expect(await screen.findByText("Test planning model")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Suggest a goal" })).toBeNull();
+
     const priorQuarter = vi.mocked(window.todu.planning.getQuarter).mock.calls[1][0];
     expect(window.todu.planning.saveQuarterReview).toHaveBeenCalledWith(
       priorQuarter,
@@ -399,5 +504,29 @@ describe("Planning navigation", () => {
       }),
     );
     expect(priorQuarter).not.toBe(vi.mocked(window.todu.planning.getQuarter).mock.calls[0][0]);
+  });
+  it("opens a saved quarter and goal step on app launch", async () => {
+    window.todu.planning.readWorkspace = (key) => {
+      if (key === "selection") return "2027-Q1";
+      if (key === "2027-Q1")
+        return {
+          screen: "planning",
+          step: 1,
+          reflectionForPlan: true,
+          impression: "",
+          notes: {},
+          completed: { "went-well": true, improve: true },
+          goals: { family: { outcome: "Take a weekend trip", success: "Book one trip" } },
+          draftFocusIds: [],
+          focusIds: [],
+          projectFilter: { priority: "high" },
+        };
+    };
+    render(<App />);
+    const assistant = await screen.findByRole("region", { name: "Planning Assistant" });
+    expect(within(assistant).getByText("Family")).toBeTruthy();
+    expect(within(assistant).getByRole("textbox", { name: "Message goal assistant" })).toBeTruthy();
+    expect(screen.getByText("Take a weekend trip")).toBeTruthy();
+    expect(screen.getByText("Book one trip")).toBeTruthy();
   });
 });

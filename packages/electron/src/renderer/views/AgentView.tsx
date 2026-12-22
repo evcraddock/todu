@@ -1,12 +1,5 @@
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { AgentComposer } from "../components/AgentComposer.js";
 import { Icon } from "../components/Icon.js";
 
 // ============================================================================
@@ -285,24 +278,6 @@ export function AgentView({ onClose }: AgentViewProps): ReactNode {
     }
   }, [inputValue, isStreaming, scrollToBottom]);
 
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        handleSend();
-      }
-    },
-    [handleSend],
-  );
-
-  const handleSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault();
-      handleSend();
-    },
-    [handleSend],
-  );
-
   const handleAbort = useCallback(() => {
     window.todu.agent.abort();
   }, []);
@@ -397,37 +372,14 @@ export function AgentView({ onClose }: AgentViewProps): ReactNode {
 
       {sendError && <div className="agent-send-error">{sendError}</div>}
 
-      <form className="agent-input-bar" onSubmit={handleSubmit}>
-        <textarea
-          ref={inputRef}
-          className="agent-input"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Type a message..."
-          rows={3}
-          disabled={isStreaming}
-        />
-        {isStreaming ? (
-          <button
-            type="button"
-            className="btn btn-danger btn-sm btn-with-icon"
-            onClick={handleAbort}
-          >
-            <Icon name="stop" />
-            Stop
-          </button>
-        ) : (
-          <button
-            type="submit"
-            className="btn btn-primary btn-sm btn-with-icon"
-            disabled={!inputValue.trim()}
-          >
-            <Icon name="send" />
-            Send
-          </button>
-        )}
-      </form>
+      <AgentComposer
+        inputRef={inputRef}
+        value={inputValue}
+        onChange={setInputValue}
+        onSend={() => void handleSend()}
+        onStop={isStreaming ? handleAbort : undefined}
+        readOnly={isStreaming}
+      />
     </div>
   );
 }

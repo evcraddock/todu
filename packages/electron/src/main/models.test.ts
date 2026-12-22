@@ -1,4 +1,5 @@
 import { type ChildProcess, fork } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -229,6 +230,139 @@ describe("Pi agent runtime", () => {
     await reply;
     await vi.waitFor(() => expect(providerAborted).toBe(true));
     expect(send).toHaveBeenLastCalledWith("todu:agent:event", { type: "agent_end" });
+  });
+
+  it("generates and saves a quiet quarter review through the same Pi Durable worker", async () => {
+    const faux = fauxProvider({ provider: "desktop-review-test", tokensPerSecond: Infinity });
+    const model = faux.getModel();
+    models.setProvider(faux.provider);
+    fs.writeFileSync(
+      path.join(desktop.userData, "agent-settings.json"),
+      JSON.stringify({
+        provider: model.provider,
+        modelId: model.id,
+        timezone: "America/Chicago",
+      }),
+    );
+    const reflections = { impression: "The demo site shipped", sections: [] };
+    const save = vi.fn().mockResolvedValue({ ok: true, value: null });
+    const getEvidence = vi
+      .fn()
+      .mockResolvedValue({ ok: true, value: { completedTasks: [{ title: "Demo site" }] } });
+    const send = vi.fn();
+    const window = { isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow;
+    setupAgent(
+      {
+        planning: {
+          getQuarter: vi.fn().mockResolvedValue({ ok: true, value: null }),
+          getQuarterReview: vi.fn().mockResolvedValue({ ok: true, value: reflections }),
+          getQuarterEvidence: getEvidence,
+          saveQuarterReview: save,
+        },
+      } as unknown as Todu,
+      window,
+    );
+    faux.setResponses([fauxAssistantMessage("The demo site shipped after testing.")]);
+    const review = await desktop.handlers.get("todu:planning:generate-quarter-review")?.(
+      null,
+      "2026-Q4",
+    );
+    expect(review).toMatchObject({
+      markdown: "The demo site shipped after testing.",
+      promptVersion: "quarterly-review-v6",
+      modelId: model.id,
+    });
+    expect(getEvidence).toHaveBeenCalledWith("2026-Q4", "America/Chicago");
+    expect(save).toHaveBeenCalledWith("2026-Q4", { ...reflections, analysis: review });
+    expect(send).not.toHaveBeenCalled();
+    expect(desktop.children.size).toBe(1);
+    faux.setResponses([fauxAssistantMessage("Now this is chat.")]);
+    await desktop.handlers.get("todu:agent:send")?.(null, "Say hello");
+    expect(desktop.children.size).toBe(1);
+    expect(send).toHaveBeenCalled();
+  });
+
+  it("answers goal chat through Durable without changing the plan or main chat", async () => {
+    const faux = fauxProvider({ provider: "desktop-goal-chat", tokensPerSecond: Infinity });
+    const model = faux.getModel();
+    models.setProvider(faux.provider);
+    fs.writeFileSync(
+      path.join(desktop.userData, "agent-settings.json"),
+      JSON.stringify({
+        provider: model.provider,
+        modelId: model.id,
+        timezone: "America/Chicago",
+      }),
+    );
+    const send = vi.fn();
+    const saveQuarter = vi.fn();
+    setupAgent(
+      { planning: { saveQuarter } } as unknown as Todu,
+      { isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow,
+    );
+    faux.setResponses([
+      fauxAssistantMessage(
+        JSON.stringify({
+          reply: "Try making it observable.",
+          goal: "Make Contact findable on a phone.",
+          signOfProgress: "Three readers find Contact without help.",
+        }),
+      ),
+    ]);
+    const reply = await desktop.handlers.get("todu:planning:goal-chat")?.(
+      null,
+      {
+        quarter: "2027-Q1",
+        section: "Demo Website Refresh",
+        messages: [{ role: "user", text: "How do I measure this?" }],
+      },
+      randomUUID(),
+    );
+    expect(reply).toEqual({
+      reply: "Try making it observable.",
+      goal: "Make Contact findable on a phone.",
+      signOfProgress: "Three readers find Contact without help.",
+    });
+    expect(saveQuarter).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("stops an active planning reply without cancelling the main chat", async () => {
+    const faux = fauxProvider({ provider: "desktop-goal-stop", tokensPerSecond: 60 });
+    const model = faux.getModel();
+    models.setProvider(faux.provider);
+    fs.writeFileSync(
+      path.join(desktop.userData, "agent-settings.json"),
+      JSON.stringify({ provider: model.provider, modelId: model.id, timezone: "America/Chicago" }),
+    );
+    const emit = vi.fn();
+    setupAgent(
+      {} as Todu,
+      { isDestroyed: () => false, webContents: { send: emit } } as unknown as BrowserWindow,
+    );
+    faux.setResponses([
+      fauxAssistantMessage("A long planning response. ".repeat(300)),
+      fauxAssistantMessage("Regular chat still works."),
+    ]);
+    const id = randomUUID();
+    const reply = desktop.handlers.get("todu:planning:goal-chat")?.(
+      null,
+      {
+        quarter: "2027-Q1",
+        section: "Music",
+        messages: [{ role: "user", text: "Suggest a goal" }],
+      },
+      id,
+    );
+    await vi.waitFor(() => expect(faux.state.callCount).toBe(1), { timeout: 2500 });
+    await desktop.handlers.get("todu:planning:abort-goal-chat")?.(null, id);
+    await expect(reply).resolves.toBeNull();
+    expect(emit).not.toHaveBeenCalled();
+    await desktop.handlers.get("todu:agent:send")?.(null, "Say hello");
+    expect(emit).toHaveBeenCalledWith(
+      "todu:agent:event",
+      expect.objectContaining({ type: "message_end" }),
+    );
   });
 
   it("keeps the desktop chat IPC and daemon tool calls working through the durable worker", async () => {

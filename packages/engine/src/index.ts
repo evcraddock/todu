@@ -696,8 +696,11 @@ export async function createTodu(
       : null;
   const todu: ToduWithInternalTools = {
     ...stubs,
-    planning: createPlanningNamespace(storage.catalog, () =>
-      storage.repo.flush([storage.catalog.documentId]),
+    planning: createPlanningNamespace(
+      storage.catalog,
+      () => storage.repo.flush([storage.catalog.documentId]),
+      storage.repo,
+      () => todu,
     ),
     __internal: {
       enrollment: {

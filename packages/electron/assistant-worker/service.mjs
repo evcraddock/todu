@@ -3,6 +3,7 @@ import { openRuntime } from "./runtime.mjs";
 
 export async function openAssistantService({ workflows = new Map(), ...options }) {
   const runtime = await openRuntime(options);
+  const activeGoalChats = new Map();
   async function conversation(id) {
     if (!Number.isSafeInteger(id) || id < 0) throw new Error("Invalid conversation ID.");
     const conversation = await runtime.harness.conversation(id, context);
@@ -26,6 +27,51 @@ export async function openAssistantService({ workflows = new Map(), ...options }
         case "configure":
           await (await conversation(request.params.id)).configure(request.params.change, context);
           return null;
+        case "abort-goal-chat": {
+          const job = activeGoalChats.get(request.params.requestId);
+          if (!job) return null;
+          job.cancelled = true;
+          const prepared = await job.prepared.catch(() => null);
+          if (prepared?.submission) await prepared.target.abort(context);
+          return null;
+        }
+        case "goal-chat":
+        case "review": {
+          const { model, requestId, content } = request.params;
+          const goalChat = request.method === "goal-chat";
+          const workflow = workflows.get(goalChat ? "quarterly-goal-chat" : "quarterly-review");
+          if (!workflow) throw new Error("The planning assistant is unavailable.");
+          const job = { cancelled: false, prepared: null };
+          if (goalChat) {
+            if (activeGoalChats.has(requestId)) throw new Error("Goal chat already running.");
+            activeGoalChats.set(requestId, job);
+          }
+          job.prepared = (async () => {
+            const target = await runtime.createConversation({
+              model, instructions: workflow.instructions, extensions: workflow.extensions,
+            });
+            if (job.cancelled) return { target };
+            const submission = await target.submit({ type: "input", requestId, content }, context);
+            return { target, submission };
+          })();
+          try {
+            const { target, submission } = await job.prepared;
+            if (!submission) return null;
+            const result = await submission.wait(context);
+            if (job.cancelled) return null;
+            if (result.status !== "done") throw new Error(result.detail || "The review model did not finish.");
+            const page = await target.entries({ order: "descending" }, 20, undefined, context);
+            if (job.cancelled) return null;
+            const answer = page.items.flatMap((entry) => entry.model ?? [])
+              .find((message) => message.role === "assistant" && message.stopReason === "stop");
+            const markdown = answer?.content.filter((part) => part.type === "text")
+              .map((part) => part.text).join("\n").trim();
+            if (!markdown) throw new Error("The review model did not return text.");
+            return goalChat ? markdown : { markdown, promptVersion: workflow.version };
+          } finally {
+            if (goalChat) activeGoalChats.delete(requestId);
+          }
+        }
         case "send": {
           const { id, requestId, content } = request.params;
           const target = await conversation(id);

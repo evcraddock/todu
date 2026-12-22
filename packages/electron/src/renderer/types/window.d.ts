@@ -277,6 +277,14 @@ export interface WeeklyPlanPreview {
 
 export interface ToduApi {
   planning: {
+    readWorkspace?(key: string): unknown;
+    writeWorkspace?(key: string, value: unknown): boolean;
+    goalChat(
+      input: import("@todu/core").QuarterGoalChatInput,
+      requestId: string,
+    ): Promise<import("@todu/core").QuarterGoalChatReply | null>;
+    abortGoalChat(requestId: string): Promise<void>;
+    generateQuarterReview(period: string): Promise<import("@todu/core").QuarterReviewAnalysis>;
     getQuarterReview(
       period: string,
     ): Promise<Result<import("@todu/core").QuarterReviewInput | null>>;

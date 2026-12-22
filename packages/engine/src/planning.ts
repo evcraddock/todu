@@ -1,4 +1,4 @@
-import type { DocHandle } from "@automerge/automerge-repo/slim";
+import type { DocHandle, Repo } from "@automerge/automerge-repo/slim";
 import {
   type CatalogDocument,
   err,
@@ -10,7 +10,14 @@ import {
   validationError,
 } from "@todu/core";
 
+import { getQuarterEvidence } from "./quarter-review-evidence.js";
+import type { Todu } from "./todu.js";
+
 export interface PlanningNamespace {
+  getQuarterEvidence(
+    period: string,
+    timezone: string,
+  ): Promise<Result<Awaited<ReturnType<typeof getQuarterEvidence>>>>;
   getQuarter(period: string): Promise<Result<QuarterPlanInput | null>>;
   saveQuarter(period: string, input: unknown): Promise<Result<null>>;
   getQuarterReview(period: string): Promise<Result<QuarterReviewInput | null>>;
@@ -83,15 +90,49 @@ function parseReview(input: unknown): QuarterReviewInput | null {
       couldImprove: section.couldImprove,
     });
   }
-  return { impression: input.impression, sections };
+  const review: QuarterReviewInput = { impression: input.impression, sections };
+  if (input.analysis !== undefined) {
+    const analysis = input.analysis;
+    if (
+      !isRecord(analysis) ||
+      !nonEmpty(analysis.markdown) ||
+      !nonEmpty(analysis.promptVersion) ||
+      !nonEmpty(analysis.modelId) ||
+      !nonEmpty(analysis.generatedAt)
+    )
+      return null;
+    review.analysis = {
+      markdown: analysis.markdown,
+      promptVersion: analysis.promptVersion,
+      modelId: analysis.modelId,
+      generatedAt: analysis.generatedAt,
+    };
+  }
+  return review;
 }
 
 export function createPlanningNamespace(
   catalog: DocHandle<CatalogDocument>,
   flush: () => Promise<void>,
+  repo: Repo,
+  getTodu: () => Pick<Todu, "note" | "habit" | "task">,
 ): PlanningNamespace {
   const validPeriod = (period: string) => /^\d{4}-Q[1-4]$/.test(period);
   return {
+    async getQuarterEvidence(period, timezone) {
+      if (!validPeriod(period))
+        return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: timezone });
+      } catch {
+        return err(validationError("timezone", "Expected a valid timezone"));
+      }
+      try {
+        return ok(await getQuarterEvidence(catalog, repo, getTodu(), period, timezone));
+      } catch {
+        return err(storageError("Could not load the quarter’s records"));
+      }
+    },
     async getQuarterReview(period) {
       if (!validPeriod(period))
         return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
@@ -120,6 +161,21 @@ export function createPlanningNamespace(
     async saveQuarter(period, input) {
       if (!validPeriod(period))
         return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      const now = new Date();
+      const currentQuarter = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`;
+      const current = catalog.doc();
+      if (
+        period < currentQuarter &&
+        current[`quarterPlan:${period}`] &&
+        current[`quarterReview:${period}`]
+      ) {
+        return err(
+          validationError(
+            "period",
+            "This quarter has ended and been reviewed. Its plan is read-only.",
+          ),
+        );
+      }
       const plan = parsePlan(input);
       if (!plan) return err(validationError("input", "Invalid quarterly plan"));
       try {

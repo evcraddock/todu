@@ -5,6 +5,7 @@ import { app, ipcMain } from "electron";
 import type { DaemonConnectionManager } from "./daemon-connection-manager.js";
 import { formatDaemonInvocationError, mapDaemonErrorToToduError } from "./daemon-error-mapping.js";
 import { configureListener, getListenerSettings } from "./listener-settings.js";
+import { openPlanningWorkspace } from "./planning-workspace.js";
 
 interface RegisterIpcHandlersOptions {
   daemon: Pick<DaemonConnectionManager, "request">;
@@ -23,6 +24,18 @@ export { mapDaemonErrorToToduError };
  */
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
   const handlers = createDaemonIpcHandlers(options);
+  const workspace = openPlanningWorkspace(options.storagePath);
+  ipcMain.on("todu:planning:read-workspace", (event, key: string) => {
+    event.returnValue = workspace.read(key);
+  });
+  ipcMain.on("todu:planning:write-workspace", (event, key: string, value: unknown) => {
+    try {
+      workspace.write(key, value);
+      event.returnValue = true;
+    } catch {
+      event.returnValue = false;
+    }
+  });
 
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, handler);

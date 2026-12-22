@@ -1,9 +1,18 @@
 import type { QuarterPlanInput, QuarterReviewInput } from "@todu/core";
 import type { ProjectFilter, TaskStatus } from "@todu/core/browser";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { GoalPlanningChat } from "../components/GoalPlanningChat.js";
 import { MarkdownEditor } from "../components/MarkdownEditor.js";
 import { ProjectFilterBar } from "../components/ProjectFilterBar.js";
+import { QuarterPlanReport } from "../components/QuarterPlanReport.js";
+import { QuarterReviewReport, splitQuarterReview } from "../components/QuarterReviewReport.js";
 import { useProjects, useTasks } from "../hooks/useTodu.js";
+import {
+  readQuarterWorkspace,
+  readSelectedQuarter,
+  writeQuarterWorkspace,
+} from "../lib/quarter-workspace.js";
 import { matchesReviewWeek } from "../lib/review-period-tasks.js";
 import type {
   FocusProjectReviewPreview,
@@ -493,27 +502,6 @@ const quarterSectionCopy: Record<
   ],
 };
 
-const sampleQuarterProjectPerspectives = [
-  "The small pilot gave you something concrete to share early. The task notes point to the handoff, not the build, as the main delay. Next quarter, name an owner before the next milestone.",
-  "The weekly notes show steady progress once the work was split into smaller milestones. The remaining items depended on one unresolved decision. Make that decision the first goal rather than carrying the whole list forward.",
-  "The journal shows the project moved most when it had a protected block of time. Several loosely scheduled tasks slipped. Pick one deliverable next quarter and give it a regular slot.",
-];
-
-const sampleQuarterProjectTakeaways = [
-  "Keep the next milestone small enough to share early, and decide who owns the handoff.",
-  "Resolve the decision blocking progress before carrying more work into the quarter.",
-  "Pick one deliverable worth protecting regular time for.",
-];
-
-const sampleQuarterTopicTakeaways: Record<string, string> = {
-  music: "Make short practice sessions easy to start instead of waiting for a free evening.",
-  family: "Make room for time together without tying it to a particular outing.",
-  work: "Write down the options before a decision rather than adding another meeting.",
-  education: "Use a real problem to decide what to learn next.",
-  health: "Build on the routine that held up even during busy weeks.",
-  finance: "Keep the weekly spending check so you have time to act before month-end.",
-};
-
 const quarterTopics = ["Music", "Family", "Work", "Education", "Health", "Finance"] as const;
 
 type QuarterReviewScreen =
@@ -537,6 +525,12 @@ function SavedReviewNotes({
 }) {
   return (
     <>
+      {review.analysis && (
+        <section aria-label="Generated quarterly review">
+          <h4>AI review</h4>
+          <QuarterReviewReport markdown={review.analysis.markdown} />
+        </section>
+      )}
       <h4>Overall impression</h4>
       {review.impression.trim() ? (
         <MarkdownEditor value={review.impression} editable={false} />
@@ -572,16 +566,44 @@ function SavedReviewNotes({
   );
 }
 
+const draftScreens = ["intro", "menu", "went-well", "improve", "goals", "planning", "ai"] as const;
+
+interface QuarterDraft {
+  screen: (typeof draftScreens)[number];
+  step: number;
+  reflectionForPlan: boolean;
+  impression: string;
+  notes: Record<string, string>;
+  completed: { "went-well": boolean; improve: boolean };
+  goals: Record<string, { outcome: string; success: string }>;
+  draftFocusIds: string[];
+  focusIds: string[] | null;
+  projectFilter: ProjectFilter;
+}
+
+function readQuarterDraft(quarter: string): QuarterDraft | null {
+  const value = readQuarterWorkspace(quarter) as QuarterDraft | null;
+  return value && draftScreens.includes(value.screen) && Number.isInteger(value.step)
+    ? value
+    : null;
+}
+
 function QuarterPreview({
   quarterKey,
   canReview,
   previousQuarter,
   previousQuarterKey,
+  planningAssistantTarget,
+  onShowPlanningAssistant,
+  onGoalStepChange,
 }: {
   quarterKey: string;
   canReview: boolean;
   previousQuarter: string;
   previousQuarterKey: string;
+  planningAssistantTarget?: HTMLElement | null;
+  onShowPlanningAssistant?: () => void;
+  onGoalStepChange?: (active: boolean) => void;
 }) {
   const [screen, setScreen] = useState<QuarterReviewScreen>("unplanned");
   const [step, setStep] = useState(0);
@@ -589,7 +611,9 @@ function QuarterPreview({
   const [impression, setImpression] = useState("");
   const [goals, setGoals] = useState<Record<string, { outcome: string; success: string }>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [showSample, setShowSample] = useState(false);
+  const [generatingReview, setGeneratingReview] = useState(false);
+  const [reviewJustSaved, setReviewJustSaved] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [completed, setCompleted] = useState({ "went-well": false, improve: false });
   const { data: projects, isLoading } = useProjects();
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>({ priority: "high" });
@@ -604,10 +628,11 @@ function QuarterPreview({
   const [draftFocusIds, setDraftFocusIds] = useState<string[]>([]);
   const [focusIds, setFocusIds] = useState<string[] | null>(null);
   const [savedPlan, setSavedPlan] = useState<QuarterPlanInput | null>(null);
+  const [quarterPage, setQuarterPage] = useState<"plan" | "review">("plan");
   const [priorPlan, setPriorPlan] = useState<QuarterPlanInput | null>(null);
   const [currentReview, setCurrentReview] = useState<QuarterReviewInput | null>(null);
   const [priorReview, setPriorReview] = useState<QuarterReviewInput | null>(null);
-  const [showPreviousReview, setShowPreviousReview] = useState(false);
+  const planLocked = canReview && currentReview !== null;
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -647,6 +672,21 @@ function QuarterPreview({
           );
           setScreen("plan");
         }
+        const draft = readQuarterDraft(quarterKey);
+        // A concurrent review may have locked an old plan since this device started editing.
+        const locked = Boolean(plan && canReview && currentNotes.value);
+        if (draft && !(locked && (draft.screen === "goals" || draft.screen === "planning"))) {
+          setScreen(draft.screen);
+          setStep(draft.step);
+          setReflectionForPlan(draft.reflectionForPlan);
+          setImpression(draft.impression);
+          setNotes(draft.notes);
+          setCompleted(draft.completed);
+          setGoals(draft.goals);
+          setDraftFocusIds(draft.draftFocusIds);
+          setFocusIds(draft.focusIds);
+          setProjectFilter(draft.projectFilter);
+        }
         setLoaded(true);
       })
       .catch(() => {
@@ -656,6 +696,44 @@ function QuarterPreview({
       active = false;
     };
   }, [quarterKey, previousQuarterKey, loadAttempt]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      if (screen === "plan" || screen === "review-notes") {
+        writeQuarterWorkspace(quarterKey, null);
+      } else if (draftScreens.includes(screen as QuarterDraft["screen"])) {
+        const draft: QuarterDraft = {
+          screen: screen as QuarterDraft["screen"],
+          step,
+          reflectionForPlan,
+          impression,
+          notes,
+          completed,
+          goals,
+          draftFocusIds,
+          focusIds,
+          projectFilter,
+        };
+        writeQuarterWorkspace(quarterKey, draft);
+      }
+    } catch {
+      // The active workflow remains usable if the local draft store is unavailable.
+    }
+  }, [
+    loaded,
+    quarterKey,
+    screen,
+    step,
+    reflectionForPlan,
+    impression,
+    notes,
+    completed,
+    goals,
+    draftFocusIds,
+    focusIds,
+    projectFilter,
+  ]);
 
   const allProjects = (projects ?? [])
     .slice()
@@ -687,14 +765,17 @@ function QuarterPreview({
   const displayedReview = reflectionForPlan ? priorReview : currentReview;
   const displayedReviewPeriod = reflectionForPlan ? previousQuarterKey : quarterKey;
   const area = stepAreas[Math.min(step, stepAreas.length - 1)];
+  useEffect(() => {
+    if (screen === "planning") {
+      onGoalStepChange?.(true);
+      onShowPlanningAssistant?.();
+    }
+    return () => onGoalStepChange?.(false);
+  }, [screen, onShowPlanningAssistant, onGoalStepChange]);
   const pass = screen === "improve" ? 1 : 0;
   const prompt = walkthrough ? quarterPrompts[pass] : null;
   const sectionCopy = (quarterSectionCopy[area.isProject ? "project" : area.id] ??
     quarterSectionCopy.project)[pass];
-  const reviewedProjectIndex = reviewProjects.findIndex(({ id }) => id === area.id);
-  const reviewTakeaway = area.isProject
-    ? sampleQuarterProjectTakeaways[reviewedProjectIndex % sampleQuarterProjectTakeaways.length]
-    : sampleQuarterTopicTakeaways[area.id];
   const reflectionPrompt = area.isProject
     ? pass === 0
       ? `What went well with ${area.name}?`
@@ -718,7 +799,9 @@ function QuarterPreview({
               : screen === "planning"
                 ? "Set quarter goals"
                 : screen === "plan"
-                  ? "Quarter plan"
+                  ? quarterPage === "review" && currentReview
+                    ? "Quarter review"
+                    : "Quarter plan"
                   : screen === "ai"
                     ? "AI review"
                     : area.isProject
@@ -739,19 +822,36 @@ function QuarterPreview({
         ]),
       ),
     );
-    setShowSample(false);
+    setGenerationError(null);
     setReviewError(false);
     setStep(0);
-    setScreen("intro");
+    setScreen(forPlan && review ? (review.analysis ? "ai" : "menu") : "intro");
   }
 
-  async function finishReview(next: "ai" | "review-notes") {
-    if (savingReview) return;
-    setSavingReview(true);
-    setReviewError(false);
+  async function generateReview(period: string, input: QuarterReviewInput, previous: boolean) {
+    setGeneratingReview(true);
+    setReviewJustSaved(false);
+    setGenerationError(null);
+    try {
+      const analysis = await window.todu.planning.generateQuarterReview(period);
+      const reviewed = { ...input, analysis };
+      if (previous) setPriorReview(reviewed);
+      else setCurrentReview(reviewed);
+      setReviewJustSaved(true);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
+          : "";
+      setGenerationError(message || "Could not generate the AI review.");
+    } finally {
+      setGeneratingReview(false);
+    }
+  }
+
+  function reflectionInput(): QuarterReviewInput {
     const scope = reflectionForPlan ? "previous" : "current";
-    const period = reflectionForPlan ? previousQuarterKey : quarterKey;
-    const input: QuarterReviewInput = {
+    return {
       impression,
       sections: [
         ...reviewAreas.map(({ id, name }) => ({
@@ -766,6 +866,29 @@ function QuarterPreview({
         ) ?? []),
       ],
     };
+  }
+
+  async function finishReview() {
+    if (savingReview) return;
+    setSavingReview(true);
+    setReviewError(false);
+    const period = reflectionForPlan ? previousQuarterKey : quarterKey;
+    const input = reflectionInput();
+    if (
+      displayedReview?.analysis &&
+      displayedReview.impression === input.impression &&
+      displayedReview.sections.length === input.sections.length &&
+      displayedReview.sections.every((section, index) => {
+        const next = input.sections[index];
+        return (
+          section.id === next?.id &&
+          section.name === next.name &&
+          section.wentWell === next.wentWell &&
+          section.couldImprove === next.couldImprove
+        );
+      })
+    )
+      input.analysis = displayedReview.analysis;
     try {
       const result = await window.todu.planning.saveQuarterReview(period, input);
       if (!result.ok) {
@@ -775,9 +898,8 @@ function QuarterPreview({
       if (reflectionForPlan) setPriorReview(input);
       else setCurrentReview(input);
       setStep(0);
-      setShowSample(next === "ai");
-      setShowPreviousReview(false);
-      setScreen(next === "review-notes" && savedPlan ? "plan" : next);
+      setScreen("ai");
+      void generateReview(period, input, reflectionForPlan);
     } catch {
       setReviewError(true);
     } finally {
@@ -786,7 +908,7 @@ function QuarterPreview({
   }
 
   async function finishPlan() {
-    if (saving) return;
+    if (saving || (savedPlan && planLocked)) return;
     setSaving(true);
     setSaveError(false);
     const input: QuarterPlanInput = {
@@ -911,7 +1033,10 @@ function QuarterPreview({
               </section>
             </div>
             {reflectionForPlan && (
-              <p>After both walkthroughs, continue to the AI review preview.</p>
+              <p>
+                Continue saves your reflections and generates the review with your selected AI
+                model.
+              </p>
             )}
             <div className="quarter-suggestion-actions">
               {!reflectionForPlan && (
@@ -928,7 +1053,7 @@ function QuarterPreview({
                   type="button"
                   className="btn btn-primary"
                   disabled={savingReview}
-                  onClick={() => finishReview(reflectionForPlan ? "ai" : "review-notes")}
+                  onClick={finishReview}
                 >
                   {savingReview ? "Saving…" : reflectionForPlan ? "Continue" : "Save review"}
                 </button>
@@ -958,7 +1083,11 @@ function QuarterPreview({
             </p>
             <div className="quarter-suggestion-actions">
               <button type="button" className="btn btn-primary" onClick={() => startReview(true)}>
-                Start planning
+                {priorReview && !priorReview.analysis
+                  ? "Resume review"
+                  : priorReview?.analysis
+                    ? "Resume planning"
+                    : "Start planning"}
               </button>
               {currentReview ? (
                 <button
@@ -1068,139 +1197,147 @@ function QuarterPreview({
         )}
         {screen === "planning" && (
           <>
-            <h4>{area.isProject ? `Focus Projects · ${area.name}` : area.name}</h4>
-            {showSample && reviewTakeaway && (
-              <aside className="quarter-suggestion" aria-label="Sample review takeaway">
-                <strong>From the review · {previousQuarter}</strong>
-                <p>{reviewTakeaway}</p>
-                <small>Sample takeaway, not a suggested goal.</small>
-              </aside>
-            )}
-            <p>Leave this blank if you don’t want to set a goal here.</p>
-            <div
-              className="quarter-note"
-              role="group"
-              aria-label="What do you want to be true by the end of the quarter?"
-            >
-              <strong>What do you want to be true by the end of the quarter?</strong>
-              <MarkdownEditor
-                key={`outcome:${area.id}`}
-                value={goals[area.id]?.outcome ?? ""}
-                placeholder="Describe the outcome you want."
-                onChange={(value) =>
-                  setGoals((previous) => ({
-                    ...previous,
-                    [area.id]: { outcome: value, success: previous[area.id]?.success ?? "" },
-                  }))
-                }
-              />
+            <div className="quarter-goal-form">
+              <h4>{area.isProject ? `Focus Projects · ${area.name}` : area.name}</h4>
+              <p>Leave this blank if you don’t want to set a goal here.</p>
+              <div
+                className="quarter-note"
+                role="group"
+                aria-label="What do you want to be true by the end of the quarter?"
+              >
+                <strong>What do you want to be true by the end of the quarter?</strong>
+                <MarkdownEditor
+                  key={`outcome:${area.id}`}
+                  value={goals[area.id]?.outcome ?? ""}
+                  placeholder="Describe the outcome you want."
+                  onChange={(value) =>
+                    setGoals((previous) => ({
+                      ...previous,
+                      [area.id]: { outcome: value, success: previous[area.id]?.success ?? "" },
+                    }))
+                  }
+                />
+              </div>
+              <div
+                className="quarter-note"
+                role="group"
+                aria-label="How will you know you got there?"
+              >
+                <strong>How will you know you got there?</strong>
+                <MarkdownEditor
+                  key={`success:${area.id}`}
+                  value={goals[area.id]?.success ?? ""}
+                  placeholder="Name a milestone or a clear sign of progress."
+                  onChange={(value) =>
+                    setGoals((previous) => ({
+                      ...previous,
+                      [area.id]: { outcome: previous[area.id]?.outcome ?? "", success: value },
+                    }))
+                  }
+                />
+              </div>
             </div>
-            <div
-              className="quarter-note"
-              role="group"
-              aria-label="How will you know you got there?"
-            >
-              <strong>How will you know you got there?</strong>
-              <MarkdownEditor
-                key={`success:${area.id}`}
-                value={goals[area.id]?.success ?? ""}
-                placeholder="Name a milestone or a clear sign of progress."
-                onChange={(value) =>
-                  setGoals((previous) => ({
-                    ...previous,
-                    [area.id]: { outcome: previous[area.id]?.outcome ?? "", success: value },
-                  }))
-                }
-              />
-            </div>
+            {planningAssistantTarget &&
+              createPortal(
+                <GoalPlanningChat
+                  key={area.id}
+                  context={{
+                    quarter: quarterKey,
+                    section: area.name,
+                    draft: goals[area.id],
+                    previousGoal: priorPlan?.goals.find(({ id }) => id === area.id),
+                    previousReflection: priorReview?.sections.find(({ id }) => id === area.id),
+                    previousAssessment:
+                      splitQuarterReview(priorReview?.analysis?.markdown ?? "")
+                        .filter((block) => "rating" in block && block.title === area.name)
+                        .map((block) =>
+                          "rating" in block
+                            ? [block.evidence, block.result?.explanation].filter(Boolean).join(" ")
+                            : "",
+                        )
+                        .join(" ") || undefined,
+                  }}
+                  onUse={(field, value) =>
+                    setGoals((previous) => ({
+                      ...previous,
+                      [area.id]: {
+                        outcome: previous[area.id]?.outcome ?? "",
+                        success: previous[area.id]?.success ?? "",
+                        [field]: value,
+                      },
+                    }))
+                  }
+                />,
+                planningAssistantTarget,
+              )}
           </>
         )}
-        {screen === "plan" && (
+        {screen === "plan" && currentReview && (
+          <div className="tab-bar quarter-page-switch" role="group" aria-label="Quarter view">
+            <button
+              type="button"
+              className={`tab-bar-item${quarterPage === "plan" ? " tab-bar-item-active" : ""}`}
+              aria-pressed={quarterPage === "plan"}
+              onClick={() => setQuarterPage("plan")}
+            >
+              Plan
+            </button>
+            <button
+              type="button"
+              className={`tab-bar-item${quarterPage === "review" ? " tab-bar-item-active" : ""}`}
+              aria-pressed={quarterPage === "review"}
+              onClick={() => setQuarterPage("review")}
+            >
+              Review
+            </button>
+          </div>
+        )}
+        {screen === "plan" && quarterPage === "review" && currentReview && (
+          <section className="quarter-ai-overview" aria-label={`${quarterKey} review`}>
+            <SavedReviewNotes review={currentReview} collapsePasses />
+          </section>
+        )}
+        {screen === "plan" && (quarterPage === "plan" || !currentReview) && (
           <>
-            <h4>Focus Projects</h4>
-            {focusProjects.length > 0 ? (
-              <ul>
-                {focusProjects.map((project) => (
-                  <li key={project.id}>{project.name}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>No focus projects selected.</p>
-            )}
-            <h4>Goals</h4>
-            {areas.some((item) => goals[item.id]?.outcome.trim()) ? (
-              areas.map((item) => {
-                const goal = goals[item.id];
-                return goal?.outcome.trim() ? (
-                  <div key={item.id} className="quarter-goal">
-                    <div>
-                      <strong>{item.name}</strong>
-                      <MarkdownEditor value={goal.outcome} editable={false} />
-                    </div>
-                    {goal.success.trim() && (
-                      <div>
-                        <strong>Sign of progress</strong>
-                        <MarkdownEditor value={goal.success} editable={false} />
-                      </div>
-                    )}
-                  </div>
-                ) : null;
-              })
-            ) : (
-              <p>No goals entered.</p>
-            )}
+            <QuarterPlanReport
+              focusProjects={savedPlan?.focusProjects ?? focusProjects}
+              sections={topics}
+              goals={goals}
+            />
             <div className="quarter-suggestion-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setScreen("goals")}
-              >
-                Edit Focus Projects
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  setStep(0);
-                  setScreen("planning");
-                }}
-              >
-                Edit goals
-              </button>
-              {priorReview && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  aria-expanded={showPreviousReview}
-                  onClick={() => setShowPreviousReview((visible) => !visible)}
-                >
-                  {showPreviousReview ? "Hide" : "View"} {previousQuarterKey} review
-                </button>
-              )}
-            </div>
-            {(currentReview || canReview) && (
-              <section className="quarter-ai-overview" aria-label={`${quarterKey} review`}>
-                <h4>{quarterKey} review</h4>
-                {currentReview ? (
-                  <SavedReviewNotes review={currentReview} collapsePasses />
-                ) : (
+              {!planLocked && (
+                <>
                   <button
                     type="button"
-                    className="btn btn-primary"
-                    onClick={() => startReview(false)}
+                    className="btn btn-secondary"
+                    onClick={() => setScreen("goals")}
                   >
-                    Start {quarterKey.split("-")[1]} review
+                    Edit Focus Projects
                   </button>
-                )}
-              </section>
-            )}
-            {showPreviousReview && priorReview && (
-              <section
-                className="quarter-ai-overview"
-                aria-label={`${previousQuarterKey} review notes`}
-              >
-                <h4>{previousQuarterKey} review notes</h4>
-                <SavedReviewNotes review={priorReview} />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setStep(0);
+                      setScreen("planning");
+                    }}
+                  >
+                    Edit goals
+                  </button>
+                </>
+              )}
+            </div>
+            {planLocked && <p>This plan is read-only because the quarter has been reviewed.</p>}
+            {!currentReview && canReview && (
+              <section className="quarter-ai-overview" aria-label={`${quarterKey} review`}>
+                <h4>{quarterKey} review</h4>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => startReview(false)}
+                >
+                  Start {quarterKey.split("-")[1]} review
+                </button>
               </section>
             )}
             {!canReview && !currentReview && <p>Quarterly review opens after this quarter ends.</p>}
@@ -1225,83 +1362,69 @@ function QuarterPreview({
                 ? `Looking back at ${previousQuarter}.`
                 : "Looking back at this quarter."}
             </p>
-            {showSample && (
-              <div
-                className="quarter-ai-overview"
-                role="group"
-                aria-label="AI perspectives by section"
-              >
-                <p>
-                  <small>
-                    Sample AI perspectives. This preview doesn’t analyze your notes or records.
-                  </small>
-                </p>
-                <section aria-label="Focus Projects">
-                  <h4>Focus Projects</h4>
-                  {reviewProjects.length === 0 && <p>No focus projects saved for this quarter.</p>}
-                  {reviewProjects.map((project, index) => (
-                    <section key={project.id}>
-                      <h5>{project.name}</h5>
-                      <p>
-                        {
-                          sampleQuarterProjectPerspectives[
-                            index % sampleQuarterProjectPerspectives.length
-                          ]
-                        }
-                      </p>
-                    </section>
-                  ))}
-                </section>
-                <section>
-                  <h4>Music</h4>
-                  <p>
-                    The practice notes show more progress in short sessions than in the occasional
-                    long one. That suggests making it easier to pick up the instrument matters more
-                    than carving out a whole evening.
-                  </p>
-                </section>
-                <section>
-                  <h4>Family</h4>
-                  <p>
-                    The calendar makes a couple of weeks look quiet, but the journal records time
-                    together that wasn’t planned. Count the connection, not just whether the
-                    original outing happened.
-                  </p>
-                </section>
-                <section>
-                  <h4>Work</h4>
-                  <p>
-                    Weekly reviews show that decisions moved faster after someone wrote down the
-                    options. Making that a habit would build on your strongest contributions without
-                    putting more meetings on the calendar.
-                  </p>
-                </section>
-                <section>
-                  <h4>Education</h4>
-                  <p>
-                    The task where you used the new skill shows more progress than the unfinished
-                    course suggests. Next time, let a real problem guide what you study rather than
-                    treating course completion as the goal.
-                  </p>
-                </section>
-                <section>
-                  <h4>Health</h4>
-                  <p>
-                    The habit record suggests the simpler routine held up during busy weeks. That’s
-                    a better baseline for next quarter than trying to recreate your strongest week.
-                  </p>
-                </section>
-                <section>
-                  <h4>Finance</h4>
-                  <p>
-                    The sample reviews show fewer surprises once spending was checked weekly, even
-                    though the total didn’t drop much. The useful change was noticing sooner, so you
-                    could make a choice before month-end.
-                  </p>
-                </section>
-              </div>
+            {generatingReview && (
+              <p role="status" className="quarter-review-progress">
+                <span className="quarter-review-spinner" aria-hidden="true" />
+                Generating the review from the quarter’s records…
+              </p>
             )}
-            {reflectionForPlan && (
+            {generationError && (
+              <>
+                <p role="alert">{generationError} Your reflections are saved.</p>
+                {displayedReview && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() =>
+                      generateReview(displayedReviewPeriod, displayedReview, reflectionForPlan)
+                    }
+                  >
+                    Try generating again
+                  </button>
+                )}
+              </>
+            )}
+            {!generatingReview &&
+              !generationError &&
+              displayedReview &&
+              !displayedReview.analysis && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() =>
+                    generateReview(displayedReviewPeriod, displayedReview, reflectionForPlan)
+                  }
+                >
+                  Generate AI review
+                </button>
+              )}
+            {reviewJustSaved && <p role="status">{displayedReviewPeriod} review saved.</p>}
+            {displayedReview?.analysis && !generatingReview && (
+              <section className="quarter-ai-overview" aria-label="Generated quarterly review">
+                <QuarterReviewReport markdown={displayedReview.analysis.markdown} />
+                {!generatingReview && !generationError && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() =>
+                      generateReview(displayedReviewPeriod, displayedReview, reflectionForPlan)
+                    }
+                  >
+                    Regenerate review
+                  </button>
+                )}
+              </section>
+            )}
+            {!reflectionForPlan && !generatingReview && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setScreen(savedPlan ? "plan" : "review-notes")}
+              >
+                Back to quarter
+              </button>
+            )}
+            {reflectionForPlan && !generatingReview && (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -1334,7 +1457,7 @@ function QuarterPreview({
               Back
             </button>
           )}
-          {screen === "ai" && (
+          {screen === "ai" && !generatingReview && (
             <button type="button" className="btn btn-secondary" onClick={() => setScreen("menu")}>
               Back to review
             </button>
@@ -1401,14 +1524,30 @@ export function ReviewView({
   mode = "Review",
   onOpenProject,
   onViewTasks,
+  planningAssistantTarget,
+  onShowPlanningAssistant,
+  onGoalStepChange,
 }: {
   mode?: "Review" | "Plan";
+  planningAssistantTarget?: HTMLElement | null;
+  onShowPlanningAssistant?: () => void;
+  onGoalStepChange?: (active: boolean) => void;
   onOpenProject?: (projectId: string) => void;
   onViewTasks?: (scope: ReviewTaskScope) => void;
 }) {
   const isReview = mode === "Review";
-  const [period, setPeriod] = useState<Period>("Week");
-  const [date, setDate] = useState(() => move("Week", new Date(), -1));
+  const [period, setPeriod] = useState<Period>(() =>
+    !isReview && readSelectedQuarter() ? "Quarter" : "Week",
+  );
+  const [date, setDate] = useState(() => {
+    const key = !isReview && period === "Quarter" ? readSelectedQuarter() : null;
+    if (key) return new Date(Number(key.slice(0, 4)), (Number(key.at(-1)) - 1) * 3, 1);
+    return move("Week", new Date(), -1);
+  });
+  useEffect(() => {
+    if (!isReview)
+      writeQuarterWorkspace("selection", period === "Quarter" ? quarterPeriodKey(date) : null);
+  }, [date, period, isReview]);
   const [previewFor, setPreviewFor] = useState<string | null>(null);
   const label = describePeriod(period, date);
   const [previewPlan, setPreviewPlan] = useState<WeeklyPlanPreview | null>(null);
@@ -1470,6 +1609,9 @@ export function ReviewView({
         <QuarterPreview
           key={quarterPeriodKey(date)}
           quarterKey={quarterPeriodKey(date)}
+          planningAssistantTarget={planningAssistantTarget}
+          onShowPlanningAssistant={onShowPlanningAssistant}
+          onGoalStepChange={onGoalStepChange}
           canReview={new Date() >= move("Quarter", date, 1)}
           previousQuarter={describePeriod("Quarter", move("Quarter", date, -1)).split(" · ")[0]}
           previousQuarterKey={quarterPeriodKey(move("Quarter", date, -1))}

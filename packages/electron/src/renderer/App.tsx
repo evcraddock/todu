@@ -9,6 +9,7 @@ import { ToastContainer } from "./components/ToastContainer.js";
 import { useAgentPane } from "./hooks/useAgentPane.js";
 import { useSidebar } from "./hooks/useSidebar.js";
 import { type ThemePreference, useTheme } from "./hooks/useTheme.js";
+import { readSelectedQuarter } from "./lib/quarter-workspace.js";
 import { queryClient, setupChangeListener } from "./lib/query-client.js";
 import type { ReviewTaskScope } from "./types/window.js";
 import { AssigneesView } from "./views/AssigneesView.js";
@@ -133,8 +134,9 @@ function ViewRouter({
 }
 
 export function App(): ReactNode {
-  const [activeView, setActiveView] = useState("home");
-  const [hasOpenedPlan, setHasOpenedPlan] = useState(false);
+  const [activeView, setActiveView] = useState(() => (readSelectedQuarter() ? "plan" : "home"));
+  const [hasOpenedPlan, setHasOpenedPlan] = useState(() => Boolean(readSelectedQuarter()));
+  const [goalStepActive, setGoalStepActive] = useState(false);
   const [reviewTaskScope, setReviewTaskScope] = useState<ReviewTaskScope | null>(null);
   const selectedView = activeView;
   const [triggerCreateTask, setTriggerCreateTask] = useState(0);
@@ -151,6 +153,9 @@ export function App(): ReactNode {
   const theme = useTheme();
   const sidebar = useSidebar();
   const agentPane = useAgentPane();
+  const [planningAssistantTarget, setPlanningAssistantTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
 
   useEffect(() => {
     const cleanup = setupChangeListener();
@@ -271,6 +276,9 @@ export function App(): ReactNode {
             <div hidden={selectedView !== "plan"}>
               <ReviewView
                 mode="Plan"
+                planningAssistantTarget={planningAssistantTarget}
+                onGoalStepChange={setGoalStepActive}
+                onShowPlanningAssistant={selectedView === "plan" ? agentPane.show : undefined}
                 onOpenProject={(id) => handleNavigateToEntity("project", id)}
                 onViewTasks={(scope) => {
                   setReviewTaskScope(scope);
@@ -311,6 +319,8 @@ export function App(): ReactNode {
           isDragging={agentPane.isDragging}
           onDragStart={agentPane.onDragStart}
           onClose={agentPane.hide}
+          planning={selectedView === "plan" && goalStepActive}
+          onPlanningTarget={setPlanningAssistantTarget}
         />
       </div>
       <StatusBar />

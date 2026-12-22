@@ -14,6 +14,7 @@ export class DurableAgentWorker {
   private readonly pending = new Map<string, Pending>();
   private readonly hostCalls = new Map<string, AbortController>();
   private readonly allowedModels = new Map<string, Model<Api>>();
+  private readonly quietModels = new Set<string>();
   private readonly ready: Promise<void>;
   private failed: Error | null = null;
 
@@ -112,7 +113,9 @@ export class DurableAgentWorker {
           input: Context;
           options: SimpleStreamOptions;
         };
-        const resolved = this.allowedModels.get(JSON.stringify([model.provider, model.modelId]));
+        const key = JSON.stringify([model.provider, model.modelId]);
+        const quiet = this.quietModels.has(key);
+        const resolved = this.allowedModels.get(key);
         if (!resolved) throw new Error("The selected model is unavailable.");
         const stream = models.streamSimple(resolved, input, {
           ...options,
@@ -120,6 +123,7 @@ export class DurableAgentWorker {
         });
         for await (const event of stream) {
           this.child.postMessage({ type: "host-event", id, event });
+          if (quiet) continue;
           if (event.type === "start") {
             this.emit({ type: "message_start", message: event.partial });
           } else if (event.type === "done" || event.type === "error") {
@@ -175,14 +179,20 @@ export class DurableAgentWorker {
     }
   }
 
-  async registerModel(model: Model<Api>): Promise<{ provider: string; modelId: string }> {
+  async registerModel(
+    model: Model<Api>,
+    quiet = false,
+  ): Promise<{ provider: string; modelId: string }> {
     await this.ready;
     if (this.failed) throw this.failed;
-    this.allowedModels.set(JSON.stringify([model.provider, model.id]), model);
+    const id = quiet ? `todu-quarter-review:${model.id}` : model.id;
+    const key = JSON.stringify([model.provider, id]);
+    this.allowedModels.set(key, model);
+    if (quiet) this.quietModels.add(key);
     // The worker only needs the public model descriptor. Credentials stay in Electron.
     const { headers: _headers, ...descriptor } = model;
-    this.child.postMessage({ type: "model", model: descriptor });
-    return { provider: model.provider, modelId: model.id };
+    this.child.postMessage({ type: "model", model: { ...descriptor, id } });
+    return { provider: model.provider, modelId: id };
   }
 
   async request<T = unknown>(method: string, params: object): Promise<T> {

@@ -123,6 +123,101 @@ describe("daemon vs engine parity", () => {
     expect((await call("planning.getQuarter", { period: next })).result).toEqual(plan);
   });
 
+  it("only blocks editing a quarter plan once the quarter has ended and has a review", async () => {
+    const call = (method: string, params: Record<string, unknown>) =>
+      sendRequest(runtime!.config().socketPath, { id: method, method, params });
+    const now = new Date();
+    const current = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`;
+    const plan = { focusProjects: [], goals: [] };
+    const edited = { focusProjects: [{ id: "test", name: "Test project" }], goals: [] };
+    const review = { impression: "Test review", sections: [] };
+    const past = "2000-Q1";
+    for (const period of [past, current]) {
+      expect((await call("planning.saveQuarter", { period, input: plan })).error).toBeUndefined();
+      expect((await call("planning.saveQuarter", { period, input: edited })).error).toBeUndefined();
+      expect(
+        (await call("planning.saveQuarterReview", { period, input: review })).error,
+      ).toBeUndefined();
+    }
+    const blocked = await call("planning.saveQuarter", { period: past, input: plan });
+    expect(blocked.error).toBeTruthy();
+    expect((await call("planning.getQuarter", { period: past })).result).toEqual(edited);
+    expect(
+      (await call("planning.saveQuarter", { period: current, input: plan })).error,
+    ).toBeUndefined();
+  });
+
+  it("collects dated quarter evidence without confusing completion with later edits", async () => {
+    const call = async (method: string, params: Record<string, unknown>) => {
+      const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });
+      expect(reply.error).toBeUndefined();
+      return reply.result as Record<string, unknown>;
+    };
+    const project = await call("project.create", { input: { name: "Quarter evidence test" } });
+    const a = await call("task.create", {
+      input: {
+        title: "Q4 completion",
+        description: "Put a draft in front of three readers.",
+        projectId: project.id,
+        createdAt: "2026-10-01T14:00:00Z",
+      },
+    });
+    await call("task.update", {
+      id: a.id,
+      input: { status: "done", updatedAt: "2026-11-03T14:00:00Z" },
+    });
+    await call("task.update", {
+      id: a.id,
+      input: { title: "Edited in January", updatedAt: "2027-01-03T14:00:00Z" },
+    });
+    const b = await call("task.create", {
+      input: {
+        title: "Still open",
+        projectId: project.id,
+        createdAt: "2026-09-01T14:00:00Z",
+      },
+    });
+    await call("note.create", {
+      input: {
+        content: "Q4 comment on an open task",
+        entityType: "task",
+        entityId: b.id,
+        createdAt: "2026-11-01T18:00:00Z",
+      },
+    });
+    await call("note.create", {
+      input: {
+        content: "January comment out of range",
+        entityType: "task",
+        entityId: a.id,
+        createdAt: "2027-01-01T06:00:00Z",
+      },
+    });
+    await call("note.create", {
+      input: {
+        content: "Q4 standalone journal",
+        createdAt: "2027-01-01T05:59:00Z",
+      },
+    });
+    const result = await call("planning.getQuarterEvidence", {
+      period: "2026-Q4",
+      timezone: "America/Chicago",
+    });
+    expect(result.counts).toEqual({ completedTasks: 1, completedRecurringOccurrences: 0 });
+    expect(result.completedTasks).toEqual([
+      expect.objectContaining({
+        source: a.id,
+        title: "Q4 completion",
+        description: "Put a draft in front of three readers.",
+        completedAt: "2026-11-03T14:00:00.000Z",
+      }),
+    ]);
+    expect(result.taskComments).toEqual([
+      expect.objectContaining({ taskId: b.id, content: "Q4 comment on an open task" }),
+    ]);
+    expect(result.journal).toEqual([expect.objectContaining({ content: "Q4 standalone journal" })]);
+  });
+
   it("matches project CRUD semantics for representative flow", async () => {
     if (!engine || !runtime) {
       throw new Error("Expected test harness to initialize engine and daemon runtime");

@@ -24,6 +24,8 @@ extraResources:
       - channel.mjs
       - runtime.mjs
       - service.mjs
+      - quarterly-review-prompt.mjs
+      - prompts/*.md
       - node_modules/**/*
 
 extraMetadata:

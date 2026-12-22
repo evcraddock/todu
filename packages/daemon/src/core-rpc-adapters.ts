@@ -57,6 +57,12 @@ export function createCoreNamespaceHandlers(
 
   return {
     planning: {
+      getQuarterEvidence: method(async (request, todu) =>
+        todu.planning.getQuarterEvidence(
+          getRequiredStringParam(request, "period"),
+          getRequiredStringParam(request, "timezone"),
+        ),
+      ),
       getQuarterReview: method(async (request, todu) =>
         todu.planning.getQuarterReview(getRequiredStringParam(request, "period")),
       ),

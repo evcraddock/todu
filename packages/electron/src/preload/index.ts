@@ -8,6 +8,15 @@ import { contextBridge, ipcRenderer } from "electron";
  */
 const api = {
   planning: {
+    readWorkspace: (key: string) => ipcRenderer.sendSync("todu:planning:read-workspace", key),
+    writeWorkspace: (key: string, value: unknown) =>
+      ipcRenderer.sendSync("todu:planning:write-workspace", key, value),
+    goalChat: (input: unknown, requestId: string) =>
+      ipcRenderer.invoke("todu:planning:goal-chat", input, requestId),
+    abortGoalChat: (requestId: string) =>
+      ipcRenderer.invoke("todu:planning:abort-goal-chat", requestId),
+    generateQuarterReview: (period: string) =>
+      ipcRenderer.invoke("todu:planning:generate-quarter-review", period),
     previewPlan: () => ipcRenderer.invoke("todu:planning:preview-plan"),
     getQuarterReview: (period: string) =>
       ipcRenderer.invoke("todu:planning:get-quarter-review", period),

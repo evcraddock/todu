@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { createHabitId, createProjectId, createRecurringId, createTaskId } from "@todu/core";
+import {
+  createHabitId,
+  createProjectId,
+  createRecurringId,
+  createTaskId,
+  type QuarterGoalChatInput,
+  type QuarterGoalChatReply,
+  type QuarterReviewAnalysis,
+} from "@todu/core";
 import type { Todu } from "@todu/engine";
 import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
@@ -220,6 +228,133 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
     }
   };
 
+  const activeGoalChats = new Map<string, { cancelled: boolean; runtime?: DurableAgentWorker }>();
+  ipcMain.handle("todu:planning:abort-goal-chat", async (_event, requestId: string) => {
+    const job = activeGoalChats.get(requestId);
+    if (!job || job.cancelled) return;
+    job.cancelled = true;
+    if (job.runtime?.isAvailable) await job.runtime.request("abort-goal-chat", { requestId });
+  });
+
+  ipcMain.handle(
+    "todu:planning:goal-chat",
+    async (
+      _event,
+      input: QuarterGoalChatInput,
+      requestId: string,
+    ): Promise<QuarterGoalChatReply | null> => {
+      if (
+        !input ||
+        typeof requestId !== "string" ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId) ||
+        activeGoalChats.has(requestId) ||
+        typeof input.quarter !== "string" ||
+        !/^\d{4}-Q[1-4]$/.test(input.quarter) ||
+        typeof input.section !== "string" ||
+        !input.section.trim() ||
+        !Array.isArray(input.messages) ||
+        input.messages.at(-1)?.role !== "user" ||
+        input.messages.some(
+          (m) => !m || (m.role !== "user" && m.role !== "assistant") || typeof m.text !== "string",
+        )
+      ) {
+        throw new Error("Invalid goal chat request.");
+      }
+      const content = JSON.stringify(input);
+      if (Buffer.byteLength(content, "utf8") > 60_000)
+        throw new Error("This goal conversation is too large.");
+      if (!model) throw new Error("Choose an available model in Settings.");
+      const job: { cancelled: boolean; runtime?: DurableAgentWorker } = { cancelled: false };
+      activeGoalChats.set(requestId, job);
+      try {
+        const runtime = getWorker();
+        const ref = await runtime.registerModel(model, true);
+        if (job.cancelled) return null;
+        job.runtime = runtime;
+        const raw = await runtime.request<string | null>("goal-chat", {
+          model: ref,
+          requestId,
+          content,
+        });
+        if (job.cancelled || raw === null) return null;
+        try {
+          const answer = JSON.parse(raw.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ""));
+          if (typeof answer.reply === "string" && answer.reply.trim())
+            return {
+              reply: answer.reply,
+              ...(typeof answer.goal === "string" && answer.goal.trim()
+                ? { goal: answer.goal }
+                : {}),
+              ...(typeof answer.signOfProgress === "string" && answer.signOfProgress.trim()
+                ? { signOfProgress: answer.signOfProgress }
+                : {}),
+            };
+        } catch {
+          // A plain Markdown reply remains useful but never becomes an insertable proposal.
+        }
+        return { reply: raw };
+      } finally {
+        activeGoalChats.delete(requestId);
+      }
+    },
+  );
+
+  const activeReviews = new Map<string, Promise<QuarterReviewAnalysis>>();
+  ipcMain.handle("todu:planning:generate-quarter-review", async (_event, period: string) => {
+    if (typeof period !== "string" || !/^\d{4}-Q[1-4]$/.test(period))
+      throw new Error("Invalid quarter.");
+    const existing = activeReviews.get(period);
+    if (existing) return existing;
+    const selected = model;
+    if (!selected) throw new Error("Choose an available model in Settings.");
+    const run = async (): Promise<QuarterReviewAnalysis> => {
+      const [plan, review, evidence] = await Promise.all([
+        todu.planning.getQuarter(period),
+        todu.planning.getQuarterReview(period),
+        todu.planning.getQuarterEvidence(period, loadSettings().timezone),
+      ]);
+      if (!plan.ok || !review.ok || !evidence.ok)
+        throw new Error("Could not load the quarter’s records.");
+      if (!review.value)
+        throw new Error("Save the quarter’s reflections before generating a review.");
+      const { analysis: _previous, ...reflections } = review.value;
+      const content = JSON.stringify({ originalPlan: plan.value, reflections, ...evidence.value });
+      // Fail clearly rather than silently dropping evidence from large quarters.
+      if (Buffer.byteLength(content, "utf8") > Math.min(256_000, selected.contextWindow * 2)) {
+        throw new Error("The quarter has more evidence than this review can send in one request.");
+      }
+      const runtime = getWorker();
+      const ref = await runtime.registerModel(selected, true);
+      const generated = await runtime.request<
+        Pick<QuarterReviewAnalysis, "markdown" | "promptVersion">
+      >("review", { model: ref, requestId: randomUUID(), content });
+      const analysis = {
+        ...generated,
+        modelId: selected.id,
+        generatedAt: new Date().toISOString(),
+      };
+      const current = await todu.planning.getQuarterReview(period);
+      if (
+        !current.ok ||
+        !current.value ||
+        JSON.stringify(current.value) !== JSON.stringify(review.value)
+      ) {
+        throw new Error("The reflections changed while the review was running. Generate it again.");
+      }
+      if (!(await todu.planning.saveQuarterReview(period, { ...reflections, analysis })).ok) {
+        throw new Error("Could not save the generated review.");
+      }
+      return analysis;
+    };
+    const result = run();
+    activeReviews.set(period, result);
+    try {
+      return await result;
+    } finally {
+      activeReviews.delete(period);
+    }
+  });
+
   ipcMain.handle("todu:agent:send", async (_event, message: string) => {
     if (!model || !models.getModel(model.provider, model.id)) {
       throw new Error("The selected model is unavailable. Choose an available model in Settings.");
@@ -325,6 +460,9 @@ export function teardownAgent(): void {
   disposeAgent?.();
   disposeAgent = undefined;
 
+  ipcMain.removeHandler("todu:planning:generate-quarter-review");
+  ipcMain.removeHandler("todu:planning:goal-chat");
+  ipcMain.removeHandler("todu:planning:abort-goal-chat");
   ipcMain.removeHandler("todu:agent:send");
   ipcMain.removeHandler("todu:agent:abort");
   ipcMain.removeHandler("todu:agent:clear");

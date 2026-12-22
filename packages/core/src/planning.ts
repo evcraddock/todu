@@ -10,7 +10,15 @@ export interface QuarterPlanInput {
   goals: QuarterPlanGoal[];
 }
 
+export interface QuarterReviewAnalysis {
+  markdown: string;
+  promptVersion: string;
+  modelId: string;
+  generatedAt: string;
+}
+
 export interface QuarterReviewInput {
+  analysis?: QuarterReviewAnalysis;
   impression: string;
   sections: {
     id: string;
@@ -18,4 +26,20 @@ export interface QuarterReviewInput {
     wentWell: string;
     couldImprove: string;
   }[];
+}
+
+export interface QuarterGoalChatInput {
+  quarter: string;
+  section: string;
+  draft?: { outcome: string; success: string };
+  previousGoal?: { outcome: string; success: string };
+  previousReflection?: { wentWell: string; couldImprove: string };
+  previousAssessment?: string;
+  messages: { role: "user" | "assistant"; text: string }[];
+}
+
+export interface QuarterGoalChatReply {
+  reply: string;
+  goal?: string;
+  signOfProgress?: string;
 }

@@ -1,8 +1,10 @@
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { serveAssistant } from "./channel.mjs";
+import { loadQuarterlyReviewPrompt } from "./quarterly-review-prompt.mjs";
 import { openAssistantService } from "./service.mjs";
 
 // Electron utilityProcess supplies a private parent port. Node's fork supplies the
@@ -112,12 +114,21 @@ listen((message) => {
       }));
     const chat = defineExtension({ name: "todu-chat", tools });
     registry.install(chat);
-    service = openAssistantService({
-      directory: message.directory,
-      models,
-      registry,
-      workflows: new Map([["chat", { extensions: [chat] }]]),
-    });
+    service = Promise.all([
+      loadQuarterlyReviewPrompt(),
+      readFile(new URL("./prompts/quarterly-goal-chat.md", import.meta.url), "utf8"),
+    ]).then(([review, goalChat]) =>
+      openAssistantService({
+        directory: message.directory,
+        models,
+        registry,
+        workflows: new Map([
+          ["chat", { extensions: [chat] }],
+          ["quarterly-review", review],
+          ["quarterly-goal-chat", { instructions: goalChat }],
+        ]),
+      }),
+    );
     void service.then(
       (opened) => {
         const close = serveAssistant(channel, opened);
