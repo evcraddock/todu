@@ -256,6 +256,40 @@ describe("Planning navigation", () => {
     expect(screen.getByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
   });
 
+  it("shows the selected quarter’s saved review below its plan by default", async () => {
+    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
+      ok: true,
+      value: { focusProjects: [], goals: [] },
+    });
+    vi.mocked(window.todu.planning.getQuarterReview).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        impression: "Own quarter impression",
+        sections: [
+          {
+            id: "music",
+            name: "Music",
+            wentWell: "Recorded a rough take.",
+            couldImprove: "Keep practice slots short.",
+          },
+        ],
+      },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
+    expect(await screen.findByText("Own quarter impression")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Quarter plan", exact: true })).toBeTruthy();
+    const wins = screen.getByText("What went well", { selector: "summary" });
+    const improvements = screen.getByText("What could improve", { selector: "summary" });
+    expect(wins.closest("details")?.open).toBe(false);
+    expect(improvements.closest("details")?.open).toBe(false);
+    fireEvent.click(wins);
+    expect(wins.closest("details")?.open).toBe(true);
+    expect(screen.getByText("Recorded a rough take.").closest("details")).toBe(wins.parentElement);
+    expect(improvements.closest("details")?.open).toBe(false);
+  });
+
   it("opens prior-quarter reflections for editing even if there is a saved review", async () => {
     vi.mocked(window.todu.planning.getQuarterReview)
       .mockResolvedValueOnce({ ok: true, value: null })
@@ -282,8 +316,9 @@ describe("Planning navigation", () => {
       screen.getByText("Existing quarter impression").closest('[contenteditable="true"]'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
-    expect(screen.getByRole("button", { name: "Start What went well" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start What could improve" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revisit what went well" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revisit what could improve" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue", exact: true })).toBeTruthy();
     expect(window.todu.planning.saveQuarterReview).not.toHaveBeenCalled();
   });
   it("saves the lookback under the previous quarter, using that period’s focus projects", async () => {
@@ -306,10 +341,50 @@ describe("Planning navigation", () => {
         fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
       fireEvent.click(screen.getByRole("button", { name: "Finish walkthrough", exact: true }));
     }
-    fireEvent.click(screen.getByRole("button", { name: "Save review and continue" }));
+    expect(screen.queryByRole("button", { name: "Save and preview AI review" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue", exact: true }));
+    expect(await screen.findByRole("heading", { name: "AI review", exact: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Focus Projects" }));
     expect(
       await screen.findByRole("heading", { name: "Focus Projects", exact: true }),
     ).toBeTruthy();
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Priority" }).value).toBe(
+      "high",
+    );
+    await waitFor(() =>
+      expect(window.todu.project.list).toHaveBeenCalledWith({ priority: "high" }),
+    );
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search projects" });
+    fireEvent.change(search, { target: { value: "draft search" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "active" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Priority" }), {
+      target: { value: "high" },
+    });
+    await waitFor(() =>
+      expect(window.todu.project.list).toHaveBeenCalledWith({
+        search: "draft search",
+        status: "active",
+        priority: "high",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Projects", exact: true }));
+    expect(screen.queryByRole("searchbox", { name: "Search projects" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Plan", exact: true }));
+    expect(screen.getByRole<HTMLInputElement>("searchbox", { name: "Search projects" }).value).toBe(
+      "draft search",
+    );
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Status" }).value).toBe(
+      "active",
+    );
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Priority" }).value).toBe(
+      "high",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole<HTMLInputElement>("searchbox", { name: "Search projects" }).value).toBe(
+      "",
+    );
     const continuePlanning = screen.getByRole<HTMLButtonElement>("button", {
       name: "Continue planning",
     });

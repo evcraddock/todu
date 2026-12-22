@@ -3703,16 +3703,9 @@ button.detail-description {
 .quarter-walkthrough-options h4 { margin: 0 0 6px; }
 .quarter-walkthrough-options p { margin: 0; max-width: 52ch; }
 
-.quarter-project-search {
-  background: var(--bg-input);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 7px 9px;
-  margin-bottom: 10px;
-  font: inherit;
-  width: 100%;
-}
+.quarter-walkthrough-options .search-input { width: 100%; min-width: 0; }
+.quarter-picker-results { max-height: 20rem; overflow-y: auto; }
+
 .review-preflight .quarter-picker-list { list-style: none; padding: 0; }
 .quarter-picker-list li {
   display: flex;

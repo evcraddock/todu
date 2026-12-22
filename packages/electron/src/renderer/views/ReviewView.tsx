@@ -1,7 +1,8 @@
 import type { QuarterPlanInput, QuarterReviewInput } from "@todu/core";
-import type { TaskStatus } from "@todu/core/browser";
+import type { ProjectFilter, TaskStatus } from "@todu/core/browser";
 import { useEffect, useState } from "react";
 import { MarkdownEditor } from "../components/MarkdownEditor.js";
+import { ProjectFilterBar } from "../components/ProjectFilterBar.js";
 import { useProjects, useTasks } from "../hooks/useTodu.js";
 import { matchesReviewWeek } from "../lib/review-period-tasks.js";
 import type {
@@ -527,7 +528,13 @@ type QuarterReviewScreen =
   | "review-notes"
   | "unplanned";
 
-function SavedReviewNotes({ review }: { review: QuarterReviewInput }) {
+function SavedReviewNotes({
+  review,
+  collapsePasses = false,
+}: {
+  review: QuarterReviewInput;
+  collapsePasses?: boolean;
+}) {
   return (
     <>
       <h4>Overall impression</h4>
@@ -536,23 +543,31 @@ function SavedReviewNotes({ review }: { review: QuarterReviewInput }) {
       ) : (
         <p>No impression recorded.</p>
       )}
-      {(["wentWell", "couldImprove"] as const).map((kind) => (
-        <section key={kind}>
-          <h4>{kind === "wentWell" ? "What went well" : "What could improve"}</h4>
-          {review.sections.some((section) => section[kind].trim()) ? (
-            review.sections
-              .filter((section) => section[kind].trim())
-              .map((section) => (
-                <div className="quarter-goal" key={section.id}>
-                  <strong>{section.name}</strong>
-                  <MarkdownEditor value={section[kind]} editable={false} />
-                </div>
-              ))
-          ) : (
-            <p>No notes recorded.</p>
-          )}
-        </section>
-      ))}
+      {(["wentWell", "couldImprove"] as const).map((kind) => {
+        const title = kind === "wentWell" ? "What went well" : "What could improve";
+        const sections = review.sections.filter((section) => section[kind].trim());
+        const notes = sections.length ? (
+          sections.map((section) => (
+            <div className="quarter-goal" key={section.id}>
+              <strong>{section.name}</strong>
+              <MarkdownEditor value={section[kind]} editable={false} />
+            </div>
+          ))
+        ) : (
+          <p key={kind}>No notes recorded.</p>
+        );
+        return collapsePasses ? (
+          <details key={kind}>
+            <summary>{title}</summary>
+            {notes}
+          </details>
+        ) : (
+          <section key={kind}>
+            <h4>{title}</h4>
+            {notes}
+          </section>
+        );
+      })}
     </>
   );
 }
@@ -577,14 +592,22 @@ function QuarterPreview({
   const [showSample, setShowSample] = useState(false);
   const [completed, setCompleted] = useState({ "went-well": false, improve: false });
   const { data: projects, isLoading } = useProjects();
-  const [search, setSearch] = useState("");
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>({ priority: "high" });
+  const hasProjectFilter = Boolean(
+    projectFilter.search || projectFilter.status || projectFilter.priority,
+  );
+  const {
+    data: matchingProjects,
+    isLoading: isProjectSearchLoading,
+    isError: isProjectSearchError,
+  } = useProjects(screen === "goals" && hasProjectFilter ? projectFilter : undefined);
   const [draftFocusIds, setDraftFocusIds] = useState<string[]>([]);
   const [focusIds, setFocusIds] = useState<string[] | null>(null);
   const [savedPlan, setSavedPlan] = useState<QuarterPlanInput | null>(null);
   const [priorPlan, setPriorPlan] = useState<QuarterPlanInput | null>(null);
   const [currentReview, setCurrentReview] = useState<QuarterReviewInput | null>(null);
   const [priorReview, setPriorReview] = useState<QuarterReviewInput | null>(null);
-  const [expandedReview, setExpandedReview] = useState<"current" | "previous" | null>(null);
+  const [showPreviousReview, setShowPreviousReview] = useState(false);
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -642,16 +665,9 @@ function QuarterPreview({
     savedPlan?.focusProjects.find((project) => project.id === id);
   const focusProjects = (focusIds ?? []).flatMap((id) => projectForId(id) ?? []);
   const selectedProjects = draftFocusIds.flatMap((id) => projectForId(id) ?? []);
-  const query = search.trim().toLowerCase();
-  const candidates = allProjects
-    .filter(
-      (project) =>
-        !draftFocusIds.includes(project.id) &&
-        (query
-          ? project.name.toLowerCase().includes(query)
-          : project.status === "active" && project.priority === "high"),
-    )
-    .slice(0, query ? 8 : 5);
+  const candidates = (matchingProjects ?? [])
+    .filter((project) => !draftFocusIds.includes(project.id))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const topics = quarterTopics.map((topic) => ({
     id: topic.toLowerCase(),
     name: topic,
@@ -711,8 +727,8 @@ function QuarterPreview({
 
   function startReview(forPlan: boolean) {
     setReflectionForPlan(forPlan);
-    setCompleted({ "went-well": false, improve: false });
     const review = forPlan ? priorReview : currentReview;
+    setCompleted({ "went-well": Boolean(review), improve: Boolean(review) });
     const scope = forPlan ? "previous" : "current";
     setImpression(review?.impression ?? "");
     setNotes(
@@ -729,7 +745,7 @@ function QuarterPreview({
     setScreen("intro");
   }
 
-  async function finishReview(next: "goals" | "ai" | "review-notes") {
+  async function finishReview(next: "ai" | "review-notes") {
     if (savingReview) return;
     setSavingReview(true);
     setReviewError(false);
@@ -760,7 +776,7 @@ function QuarterPreview({
       else setCurrentReview(input);
       setStep(0);
       setShowSample(next === "ai");
-      setExpandedReview(null);
+      setShowPreviousReview(false);
       setScreen(next === "review-notes" && savedPlan ? "plan" : next);
     } catch {
       setReviewError(true);
@@ -894,9 +910,9 @@ function QuarterPreview({
                 </button>
               </section>
             </div>
-            <p>
-              Both walkthroughs cover the same sections. The optional AI review comes after both.
-            </p>
+            {reflectionForPlan && (
+              <p>After both walkthroughs, continue to the AI review preview.</p>
+            )}
             <div className="quarter-suggestion-actions">
               {!reflectionForPlan && (
                 <button
@@ -908,28 +924,14 @@ function QuarterPreview({
                 </button>
               )}
               {completed["went-well"] && completed.improve && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={savingReview}
-                    onClick={() => finishReview(reflectionForPlan ? "goals" : "review-notes")}
-                  >
-                    {savingReview
-                      ? "Saving…"
-                      : reflectionForPlan
-                        ? "Save review and continue"
-                        : "Save review"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={savingReview}
-                    onClick={() => finishReview("ai")}
-                  >
-                    Save and preview AI review
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={savingReview}
+                  onClick={() => finishReview(reflectionForPlan ? "ai" : "review-notes")}
+                >
+                  {savingReview ? "Saving…" : reflectionForPlan ? "Continue" : "Save review"}
+                </button>
               )}
             </div>
           </>
@@ -989,6 +991,7 @@ function QuarterPreview({
               Choose the projects you want to focus on this quarter. This list is for this quarter
               only and doesn’t change any project’s priority.
             </p>
+            <ProjectFilterBar filter={projectFilter} onFilterChange={setProjectFilter} />
             <div className="quarter-walkthrough-options">
               <section aria-label="Selected projects">
                 <h4>
@@ -1017,28 +1020,19 @@ function QuarterPreview({
                 )}
               </section>
               <section aria-label="Find projects">
-                <label className="quarter-note">
-                  <strong>Search all projects</strong>
-                  <input
-                    className="quarter-project-search"
-                    type="search"
-                    value={search}
-                    placeholder="Search by project name"
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                </label>
-                <h4>{query ? "Search results" : "Suggestions"}</h4>
-                {!query && <p>Currently high-priority projects. Nothing is added automatically.</p>}
-                {isLoading ? (
+                <h4>{hasProjectFilter ? "Search results" : "Available projects"}</h4>
+                {isProjectSearchLoading ? (
                   <p>Loading projects…</p>
+                ) : isProjectSearchError ? (
+                  <p>Couldn’t load projects.</p>
                 ) : candidates.length === 0 ? (
                   <p>
-                    {query
-                      ? "No unselected projects match."
-                      : "No more suggestions. Search to add another project."}
+                    {hasProjectFilter
+                      ? "No unselected projects match your filters."
+                      : "No unselected projects."}
                   </p>
                 ) : (
-                  <ul className="quarter-picker-list">
+                  <ul className="quarter-picker-list quarter-picker-results">
                     {candidates.map((project) => (
                       <li key={project.id}>
                         <span>{project.name}</span>
@@ -1177,36 +1171,30 @@ function QuarterPreview({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  aria-expanded={expandedReview === "previous"}
-                  onClick={() =>
-                    setExpandedReview(expandedReview === "previous" ? null : "previous")
-                  }
+                  aria-expanded={showPreviousReview}
+                  onClick={() => setShowPreviousReview((visible) => !visible)}
                 >
-                  {expandedReview === "previous" ? "Hide" : "View"} {previousQuarterKey} review
+                  {showPreviousReview ? "Hide" : "View"} {previousQuarterKey} review
                 </button>
               )}
-              {currentReview ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  aria-expanded={expandedReview === "current"}
-                  onClick={() => setExpandedReview(expandedReview === "current" ? null : "current")}
-                >
-                  {expandedReview === "current" ? "Hide" : "View"} this quarter’s review
-                </button>
-              ) : (
-                canReview && (
+            </div>
+            {(currentReview || canReview) && (
+              <section className="quarter-ai-overview" aria-label={`${quarterKey} review`}>
+                <h4>{quarterKey} review</h4>
+                {currentReview ? (
+                  <SavedReviewNotes review={currentReview} collapsePasses />
+                ) : (
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => startReview(false)}
                   >
-                    Start quarterly review
+                    Start {quarterKey.split("-")[1]} review
                   </button>
-                )
-              )}
-            </div>
-            {expandedReview === "previous" && priorReview && (
+                )}
+              </section>
+            )}
+            {showPreviousReview && priorReview && (
               <section
                 className="quarter-ai-overview"
                 aria-label={`${previousQuarterKey} review notes`}
@@ -1215,13 +1203,7 @@ function QuarterPreview({
                 <SavedReviewNotes review={priorReview} />
               </section>
             )}
-            {expandedReview === "current" && currentReview && (
-              <section className="quarter-ai-overview" aria-label={`${quarterKey} review notes`}>
-                <h4>{quarterKey} review notes</h4>
-                <SavedReviewNotes review={currentReview} />
-              </section>
-            )}
-            {!canReview && <p>Quarterly review opens after this quarter ends.</p>}
+            {!canReview && !currentReview && <p>Quarterly review opens after this quarter ends.</p>}
           </>
         )}
         {screen === "review-notes" && displayedReview && (
