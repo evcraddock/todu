@@ -109,7 +109,19 @@ describe("desktop release metadata", () => {
   });
 
   it("selects the matching architecture CLI instead of the build host binary", () => {
-    expect(config.extraResources).toBeUndefined();
+    expect(config.extraResources).toEqual([
+      {
+        from: "assistant-worker",
+        to: "assistant-worker",
+        filter: expect.arrayContaining([
+          "package.json",
+          "worker.mjs",
+          "quarterly-review-prompt.mjs",
+          "prompts/*.md",
+          "node_modules/**/*",
+        ]),
+      },
+    ]);
     expect(config.linux.extraResources[0].from).toMatch(
       /^\.\.\/\.\.\/dist\/cli\/todu-cli-linux-\$\{arch\}$/,
     );
