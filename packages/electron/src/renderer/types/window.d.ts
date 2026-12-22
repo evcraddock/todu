@@ -147,6 +147,8 @@ export interface ToduAgentApi {
   send(message: string): Promise<void>;
   abort(): Promise<void>;
   clear(): Promise<void>;
+  modelLabel(): Promise<string | null>;
+  onModelChanged(callback: (label: string | null) => void): () => void;
   setModel(provider: string, modelId: string): Promise<void>;
   focusEntity(entityType: string, entityId: string): Promise<void>;
   clearFocusedEntity(): Promise<void>;

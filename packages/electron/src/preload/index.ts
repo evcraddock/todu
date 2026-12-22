@@ -109,6 +109,14 @@ const api = {
     send: (message: string) => ipcRenderer.invoke("todu:agent:send", message),
     abort: () => ipcRenderer.invoke("todu:agent:abort"),
     clear: () => ipcRenderer.invoke("todu:agent:clear"),
+    modelLabel: () => ipcRenderer.invoke("todu:agent:model-label"),
+    onModelChanged: (callback: (label: string | null) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, label: string | null) => callback(label);
+      ipcRenderer.on("todu:agent:model-changed", handler);
+      return () => {
+        ipcRenderer.removeListener("todu:agent:model-changed", handler);
+      };
+    },
     setModel: (provider: string, modelId: string) =>
       ipcRenderer.invoke("todu:agent:set-model", provider, modelId),
     focusEntity: (entityType: string, entityId: string) =>

@@ -1,10 +1,10 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import { Agent } from "@earendil-works/pi-agent-core";
+import { randomUUID } from "node:crypto";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { createHabitId, createProjectId, createRecurringId, createTaskId } from "@todu/core";
 import type { Todu } from "@todu/engine";
 import type { BrowserWindow } from "electron";
 import { ipcMain } from "electron";
+import { DurableAgentWorker } from "./durable-agent-worker.js";
 import { models } from "./models.js";
 import { loadOAuthCredentials, OAUTH_PROVIDER_ALIASES } from "./oauth.js";
 import { loadSettings } from "./settings.js";
@@ -98,8 +98,7 @@ export function resolveModel(
 // Agent Setup
 // ============================================================================
 
-let agent: Agent | null = null;
-let unsubscribe: (() => void) | null = null;
+let worker: DurableAgentWorker | null = null;
 
 // ============================================================================
 // Focused Entity Context
@@ -167,103 +166,123 @@ ${JSON.stringify({ id: r.id, title: r.title, paused: r.paused, schedule: r.sched
   }
 }
 
-/** Settle the active response before Pi resets the conversation. */
-export async function resetAgentConversation(target: Agent): Promise<void> {
-  target.abort();
-  await target.waitForIdle();
-  target.reset();
-}
-
-/** Replace focused instructions while preserving the executable tool declarations. */
-export function setAgentSystemPrompt(target: Agent, prompt: string): void {
-  target.state.messages = [
-    {
-      role: "system",
-      content: prompt,
-      toolsAdded: target.state.tools.map(({ name, description, parameters }) => ({
-        name,
-        description,
-        parameters,
-      })),
-      timestamp: Date.now(),
-    },
-    ...target.state.messages.filter((message) => message.role !== "system"),
-  ];
-}
-
-async function updateAgentContext(todu: Todu): Promise<void> {
-  if (!agent) return;
-  const gen = ++focusGeneration;
-  if (!focusedEntity) {
-    setAgentSystemPrompt(agent, TODU_SYSTEM_PROMPT);
-    return;
-  }
-  const entityData = await loadEntityData(todu, focusedEntity);
-  if (!agent || gen !== focusGeneration) return; // stale, skip
-  setAgentSystemPrompt(agent, buildSystemPrompt(focusedEntity, entityData));
-}
-
 /**
- * Initialize the agent with todu tools and wire up IPC handlers.
- * Call this once during app startup after the engine and window are ready.
+ * Keep the renderer’s IPC contract and daemon tools; the worker owns each
+ * conversation and the durable turn. Credentials and tool execution stay here.
  */
 export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
   const tools = createToduTools(todu, mainWindow);
   const settings = loadSettings();
-  const model = resolveModel(settings.provider, settings.modelId);
-
-  agent = new Agent({
-    initialState: {
-      systemPrompt: TODU_SYSTEM_PROMPT,
-      model,
-      tools,
-    },
-    streamFn: (model, context, options) => models.streamSimple(model, context, options),
-  });
-
-  // Forward agent events to renderer
-  unsubscribe = agent.subscribe((event: AgentEvent) => {
-    if (!mainWindow.isDestroyed()) {
+  let model = resolveModel(settings.provider, settings.modelId);
+  let instructions = TODU_SYSTEM_PROMPT;
+  let conversationId: number | undefined;
+  let activeTurn: Promise<void> | undefined;
+  let cancellation = 0;
+  let disposed = false;
+  const emit = (event: object) => {
+    if (!disposed && !mainWindow.isDestroyed())
       mainWindow.webContents.send("todu:agent:event", event);
-    }
-  });
+  };
 
-  // ── IPC Handlers ─────────────────────────────────────────────────
+  const getWorker = () => {
+    if (disposed) throw new Error("Todu’s assistant is unavailable.");
+    if (!worker?.isAvailable) {
+      conversationId = undefined;
+      worker = new DurableAgentWorker(tools, emit);
+    }
+    return worker;
+  };
+
+  const abortTurn = async () => {
+    cancellation++;
+    if (worker?.isAvailable && conversationId !== undefined) {
+      await worker.request("abort", { id: conversationId });
+    }
+  };
+
+  const clear = async () => {
+    await abortTurn();
+    await activeTurn?.catch(() => {});
+    if (worker?.isAvailable && conversationId !== undefined) {
+      await worker.request("clear", { id: conversationId });
+    } else {
+      conversationId = undefined;
+    }
+    emit({ type: "messages_cleared" });
+  };
+
+  const updateContext = async () => {
+    const generation = ++focusGeneration;
+    const focused = focusedEntity;
+    const data = focused ? await loadEntityData(todu, focused) : undefined;
+    if (!disposed && generation === focusGeneration) {
+      instructions = buildSystemPrompt(focused, data);
+    }
+  };
+
   ipcMain.handle("todu:agent:send", async (_event, message: string) => {
-    if (!agent) throw new Error("Agent not initialized");
-    if (!models.getModel(agent.state.model.provider, agent.state.model.id)) {
+    if (!model || !models.getModel(model.provider, model.id)) {
       throw new Error("The selected model is unavailable. Choose an available model in Settings.");
     }
+    if (activeTurn) throw new Error("The assistant is already responding.");
+    const runtime = getWorker();
+    const selectedModel = model;
+    const generation = cancellation;
+    const turn = async () => {
+      emit({ type: "agent_start" });
+      try {
+        const ref = await runtime.registerModel(selectedModel);
+        if (generation !== cancellation) return;
+        if (conversationId === undefined) {
+          conversationId = await runtime.request<number>("create", {
+            workflow: "chat",
+            model: ref,
+            instructions,
+          });
+        } else {
+          await runtime.request("configure", {
+            id: conversationId,
+            change: { model: ref, instructions },
+          });
+        }
+        if (generation !== cancellation) return;
+        const result = await runtime.request<{ status: string; reason?: string; detail?: string }>(
+          "send",
+          { id: conversationId, requestId: randomUUID(), content: message },
+        );
+        if (generation === cancellation && result.status !== "done") {
+          throw new Error(
+            typeof result.detail === "string"
+              ? result.detail
+              : "The assistant did not finish its reply.",
+          );
+        }
+      } finally {
+        emit({ type: "agent_end" });
+      }
+    };
+    activeTurn = turn();
     try {
-      await agent.prompt(message);
-    } catch (err) {
-      // Agent errors are emitted as events, but re-throw for invoke error handling
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(msg);
+      await activeTurn;
+    } finally {
+      activeTurn = undefined;
     }
   });
 
-  ipcMain.handle("todu:agent:abort", () => {
-    if (!agent) return;
-    agent.abort();
-  });
+  ipcMain.handle("todu:agent:abort", abortTurn);
+  ipcMain.handle("todu:agent:clear", clear);
 
-  ipcMain.handle("todu:agent:clear", async () => {
-    if (!agent) return;
-    await resetAgentConversation(agent);
-    if (!mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("todu:agent:event", { type: "messages_cleared" });
-    }
-  });
-
+  const modelLabel = () => model?.name ?? model?.id ?? null;
+  ipcMain.handle("todu:agent:model-label", modelLabel);
   ipcMain.handle("todu:agent:set-model", (_event, provider: string, modelId: string) => {
-    if (!agent) return;
-    const newModel = resolveModel(provider, modelId);
-    if (!newModel)
+    const next = resolveModel(provider, modelId);
+    if (!next)
       throw new Error(
         `Model ${provider}/${modelId} is unavailable. Choose an available model in Settings.`,
       );
-    agent.state.model = newModel;
+    model = next;
+    if (!mainWindow.isDestroyed())
+      mainWindow.webContents.send("todu:agent:model-changed", modelLabel());
   });
 
   ipcMain.handle(
@@ -271,55 +290,50 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
     async (_event, entityType: string, entityId: string) => {
       const validTypes: FocusedEntityType[] = ["task", "project", "habit", "recurring"];
       if (!validTypes.includes(entityType as FocusedEntityType)) return;
-
-      // Clear conversation when switching between different entities.
-      // previousFocusedEntity persists across list views so that
-      // Task A → list → Task B still clears.
-      if (
-        agent &&
-        previousFocusedEntity &&
-        (previousFocusedEntity.entityType !== entityType ||
-          previousFocusedEntity.entityId !== entityId)
-      ) {
-        const currentAgent = agent;
-        await resetAgentConversation(currentAgent);
-        if (agent !== currentAgent) return;
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("todu:agent:event", { type: "messages_cleared" });
-        }
+      const previous = previousFocusedEntity;
+      const next = { entityType: entityType as FocusedEntityType, entityId };
+      focusedEntity = next;
+      previousFocusedEntity = next;
+      const update = updateContext();
+      if (previous && (previous.entityType !== entityType || previous.entityId !== entityId)) {
+        await clear();
       }
-
-      focusedEntity = { entityType: entityType as FocusedEntityType, entityId };
-      previousFocusedEntity = focusedEntity;
-      await updateAgentContext(todu);
+      await update;
     },
   );
 
   ipcMain.handle("todu:agent:clear-focused-entity", async () => {
     focusedEntity = null;
-    await updateAgentContext(todu);
+    await updateContext();
   });
+
+  disposeAgent = () => {
+    disposed = true;
+    cancellation++;
+    worker?.close();
+    worker = null;
+  };
 }
+
+let disposeAgent: (() => void) | undefined;
 
 /**
  * Clean up the agent and remove IPC handlers.
  * Call this during app shutdown.
  */
 export function teardownAgent(): void {
-  if (unsubscribe) {
-    unsubscribe();
-    unsubscribe = null;
-  }
+  disposeAgent?.();
+  disposeAgent = undefined;
 
   ipcMain.removeHandler("todu:agent:send");
   ipcMain.removeHandler("todu:agent:abort");
   ipcMain.removeHandler("todu:agent:clear");
   ipcMain.removeHandler("todu:agent:set-model");
+  ipcMain.removeHandler("todu:agent:model-label");
   ipcMain.removeHandler("todu:agent:focus-entity");
   ipcMain.removeHandler("todu:agent:clear-focused-entity");
 
   focusedEntity = null;
   previousFocusedEntity = null;
   focusGeneration = 0;
-  agent = null;
 }

@@ -554,6 +554,15 @@ body,
   color: var(--text-muted);
 }
 
+.status-model {
+  margin-inline-start: auto;
+  min-width: 0;
+  padding-inline-start: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .status-indicator {
   display: inline-flex;
   align-items: center;

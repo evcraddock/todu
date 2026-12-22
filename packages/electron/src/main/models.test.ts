@@ -1,9 +1,9 @@
+import { type ChildProcess, fork } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Agent } from "@earendil-works/pi-agent-core";
 import {
-  AssistantMessageEventStream,
   createModels,
   fauxAssistantMessage,
   fauxProvider,
@@ -12,25 +12,27 @@ import {
 import type { Todu } from "@todu/engine";
 import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildSystemPrompt,
-  resetAgentConversation,
-  setAgentSystemPrompt,
-  setupAgent,
-  teardownAgent,
-} from "./agent.js";
+import { setupAgent, teardownAgent } from "./agent.js";
 import { getApiKey, loadOAuthCredentials, saveOAuthCredentials, setApiKey } from "./credentials.js";
 import { createCredentialStore, models } from "./models.js";
 import { loadSettings } from "./settings.js";
-import { createToduTools } from "./tools.js";
 
 const desktop = vi.hoisted(() => ({
   userData: "",
   encrypted: true,
+  children: new Set<ChildProcess>(),
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
 }));
 vi.mock("electron", () => ({
-  app: { getPath: () => desktop.userData },
+  app: { getPath: () => desktop.userData, isPackaged: false },
+  utilityProcess: {
+    fork: (file: string, args: string[]) => {
+      const child = fork(file, args, { serialization: "advanced" });
+      desktop.children.add(child);
+      child.once("exit", () => desktop.children.delete(child));
+      return Object.assign(child, { postMessage: child.send.bind(child) });
+    },
+  },
   ipcMain: {
     handle: (channel: string, callback: (...args: unknown[]) => unknown) =>
       desktop.handlers.set(channel, callback),
@@ -43,12 +45,18 @@ vi.mock("electron", () => ({
   },
 }));
 
+vi.mock("./config.js", () => ({
+  loadElectronConfig: () => ({ storagePath: desktop.userData }),
+}));
+
 beforeEach(() => {
   desktop.userData = fs.mkdtempSync(path.join(os.tmpdir(), "todu-pi-"));
   desktop.encrypted = true;
 });
-afterEach(() => {
+afterEach(async () => {
+  const closed = Array.from(desktop.children, (child) => once(child, "exit"));
   teardownAgent();
+  await Promise.all(closed);
   fs.rmSync(desktop.userData, { recursive: true, force: true });
 });
 
@@ -187,66 +195,68 @@ describe("Pi agent runtime", () => {
     expect(send).toHaveBeenLastCalledWith("todu:agent:event", { type: "messages_cleared" });
   });
 
-  it("aborts and settles a streaming response before clearing the conversation", async () => {
-    const faux = fauxProvider();
-    const started = vi.fn();
-    const agent = new Agent({
-      initialState: { model: faux.getModel(), systemPrompt: "Keep this context" },
-      streamFn: (_model, _context, options) => {
-        const stream = new AssistantMessageEventStream();
-        options?.signal?.addEventListener(
-          "abort",
-          () => {
-            stream.push({
-              type: "error",
-              reason: "aborted",
-              error: fauxAssistantMessage("", { stopReason: "aborted", errorMessage: "Aborted" }),
-            });
-          },
-          { once: true },
-        );
-        started();
-        return stream;
+  it("lets Stop cancel a streaming turn over the worker boundary", async () => {
+    const faux = fauxProvider({ provider: "desktop-worker-stop-test" });
+    const model = faux.getModel();
+    models.setProvider(faux.provider);
+    fs.writeFileSync(
+      path.join(desktop.userData, "agent-settings.json"),
+      JSON.stringify({ provider: model.provider, modelId: model.id, timezone: "America/Chicago" }),
+    );
+    let providerStarted = false;
+    let providerAborted = false;
+    faux.setResponses([
+      (_context, options) => {
+        providerStarted = true;
+        return new Promise((_, reject) => {
+          options.signal?.addEventListener(
+            "abort",
+            () => {
+              providerAborted = true;
+              reject(new Error("Cancelled"));
+            },
+            { once: true },
+          );
+        });
       },
-    });
-    const response = agent.prompt("Start a response");
-    await vi.waitFor(() => expect(started).toHaveBeenCalled());
-    expect(agent.state.isStreaming).toBe(true);
-    await resetAgentConversation(agent);
-    await response;
-    expect(agent.state.isStreaming).toBe(false);
-    expect(agent.state.messages.map((message) => message.role)).toEqual(["system"]);
-    expect(agent.state.systemPrompt).toBe("Keep this context");
+    ]);
+    const send = vi.fn();
+    const window = { isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow;
+    setupAgent({} as Todu, window);
+    const reply = desktop.handlers.get("todu:agent:send")?.(null, "Start a response");
+    await vi.waitFor(() => expect(providerStarted).toBe(true));
+    await desktop.handlers.get("todu:agent:abort")?.(null);
+    await reply;
+    await vi.waitFor(() => expect(providerAborted).toBe(true));
+    expect(send).toHaveBeenLastCalledWith("todu:agent:event", { type: "agent_end" });
   });
 
-  it("executes a schema-validated Todu tool, forwards lifecycle events, and retains tools across context changes and reset", async () => {
-    const list = vi.fn(async () => ({ ok: true as const, value: [] }));
-    const todu = { task: { list } } as unknown as Todu;
-    const faux = fauxProvider({ tokensPerSecond: Infinity });
-    const collection = createModels();
-    collection.setProvider(faux.provider);
-    const tools = createToduTools(todu);
-    const agent = new Agent({
-      initialState: { model: faux.getModel(), tools, systemPrompt: "Base instructions" },
-      streamFn: (model, context, options) => collection.streamSimple(model, context, options),
-    });
-    const events: string[] = [];
-    agent.subscribe((event) => {
-      events.push(event.type);
-    });
-    setAgentSystemPrompt(
-      agent,
-      buildSystemPrompt({ entityType: "task", entityId: "task-test" }, "Focused task"),
+  it("keeps the desktop chat IPC and daemon tool calls working through the durable worker", async () => {
+    const faux = fauxProvider({ provider: "desktop-worker-test", tokensPerSecond: Infinity });
+    const model = faux.getModel();
+    models.setProvider(faux.provider);
+    fs.writeFileSync(
+      path.join(desktop.userData, "agent-settings.json"),
+      JSON.stringify({ provider: model.provider, modelId: model.id, timezone: "America/Chicago" }),
     );
+    const list = vi.fn(async () => ({ ok: true as const, value: [] }));
+    const send = vi.fn();
+    const window = { isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow;
+    setupAgent({ task: { list } } as unknown as Todu, window);
     faux.setResponses([
       fauxAssistantMessage(fauxToolCall("list_tasks", { status: ["inprogress"] }), {
         stopReason: "toolUse",
       }),
       fauxAssistantMessage("No matching tasks"),
+      fauxAssistantMessage("Clean conversation"),
     ]);
-    await agent.prompt("Show inprogress tasks");
+    await desktop.handlers.get("todu:agent:send")?.(null, "Show inprogress tasks");
     expect(list).toHaveBeenCalledWith({ status: ["inprogress"] }, undefined);
-    expect(events).toEqual(
+    const events = () =>
+      send.mock.calls
+        .filter(([channel]) => channel === "todu:agent:event")
+        .map(([, event]) => event);
+    expect(events().map((event) => event.type)).toEqual(
       expect.arrayContaining([
         "agent_start",
         "message_update",
@@ -255,14 +265,26 @@ describe("Pi agent runtime", () => {
         "agent_end",
       ]),
     );
-    expect(agent.state.errorMessage).toBeUndefined();
-    expect(agent.state.messages.some((message) => message.role === "toolResult")).toBe(true);
-    setAgentSystemPrompt(agent, "Base instructions");
-    expect(agent.state.systemPrompt).toBe("Base instructions");
-    expect(agent.state.messages.some((message) => message.role === "toolResult")).toBe(true);
-    agent.reset();
-    expect(agent.state.messages.map((message) => message.role)).toEqual(["system"]);
-    expect(agent.state.tools).toHaveLength(19);
-    expect(agent.state.systemPrompt).toBe("Base instructions");
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "message_end",
+        message: expect.objectContaining({
+          content: expect.arrayContaining([expect.objectContaining({ text: "No matching tasks" })]),
+        }),
+      }),
+    );
+    await desktop.handlers.get("todu:agent:clear")?.(null);
+    expect(events().at(-1)).toEqual({ type: "messages_cleared" });
+    await desktop.handlers.get("todu:agent:send")?.(null, "Start again");
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "message_end",
+        message: expect.objectContaining({
+          content: expect.arrayContaining([
+            expect.objectContaining({ text: "Clean conversation" }),
+          ]),
+        }),
+      }),
+    );
   });
 });
