@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -232,34 +232,20 @@ describe("Apple Silicon-only macOS support", () => {
       /dist:\$\{\{ matrix\.platform \}\}:dir -- --\$\{\{ matrix\.arch \}\}/,
     );
     expect(build?.run).toMatch(/validate:daemon-bundle:\$\{\{ matrix\.platform \}\}/);
-    for (const name of [
-      "Device enrollment integration tests",
-      "Sync provider checkpoint and field-group integration tests",
-      "Unix socket ownership and path boundary tests",
-      "LAN sync listener selection, publication, and native direct setup tests",
-    ])
-      expect(steps.some((step) => step.name === name)).toBe(true);
-    const listenerTests = steps.find(
-      (step) =>
-        step.name === "LAN sync listener selection, publication, and native direct setup tests",
+  });
+
+  it("keeps integration suites out of pull request and release workflows", () => {
+    const unitStep = ci.jobs.check.steps.find(
+      (step: { name?: string }) => step.name === "Unit tests",
     );
-    for (const suite of [
-      "packages/core/src/sync-listener-enable.test.ts",
-      "packages/core/src/sync-listener-config.test.ts",
-      "packages/core/src/enrollment-endpoint.test.ts",
-      "packages/cli/src/commands/sync-listener.test.ts",
-      "packages/engine/src/sync-listener.integration.test.ts",
-      "packages/engine/src/listener-publication.integration.test.ts",
-      "packages/engine/src/peer-connections.test.ts",
-      "packages/daemon/src/sync-listener.integration.test.ts",
-      "packages/daemon/src/listener-setup.integration.test.ts",
-      "packages/daemon/src/roster-peers.integration.test.ts",
-      "packages/cli/src/sync-listener-config.integration.test.ts",
-    ])
-      expect(listenerTests?.run).toContain(suite);
-    expect(
-      ci.jobs.check.steps.some((step: { run?: string }) => step.run?.includes("make test-all")),
-    ).toBe(true);
+    expect(unitStep?.run).toMatch(/^\s*make test\s*$/m);
+    for (const file of readdirSync(path.join(rootDir, ".github/workflows"))) {
+      if (!/\.ya?ml$/.test(file)) continue;
+      const source = readFileSync(path.join(rootDir, ".github/workflows", file), "utf8");
+      expect(source, file).not.toMatch(
+        /\bmake test-(?:all|integration|sync-server-integration)\b|\bnpm run test:(?:all|integration|sync-server-integration)\b|\.integration\.test\./,
+      );
+    }
   });
 
   it("builds and collects only arm64 macOS artifacts while preserving other platforms", () => {

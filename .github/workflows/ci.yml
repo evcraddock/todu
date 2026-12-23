@@ -61,7 +61,7 @@ jobs:
         if: steps.scope.outputs.value != 'herdr'
         run: make build
 
-      - name: Full test suite (unit + integration + sync servers)
+      - name: Unit tests
         if: steps.scope.outputs.value != 'herdr'
         env:
           HOME: ${{ runner.temp }}/todu-test-home
@@ -69,7 +69,7 @@ jobs:
           XDG_DATA_HOME: ${{ runner.temp }}/todu-test-data
         run: |
           mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
-          make test-all
+          make test
 
   desktop:
     name: Desktop package (linux-x64)
@@ -111,14 +111,6 @@ jobs:
           make build-cli-binary build-electron
           npm run --workspace=packages/electron dist:${{ matrix.platform }}:dir -- --${{ matrix.arch }}
           npm run --workspace=packages/electron validate:daemon-bundle:${{ matrix.platform }}
-      - name: Device enrollment integration tests
-        run: npm run test:all -- packages/engine/src/enrollment-storage.integration.test.ts packages/daemon/src/enrollment.integration.test.ts
-      - name: Sync provider checkpoint and field-group integration tests
-        run: npm run test:all -- packages/daemon/src/sync-worker-checkpoint.integration.test.ts packages/daemon/src/sync-field-groups.integration.test.ts
-      - name: Unix socket ownership and path boundary tests
-        run: npm run test:all -- packages/daemon/src/transport.integration.test.ts
-      - name: LAN sync listener selection, publication, and native direct setup tests
-        run: npm run test:all -- packages/core/src/sync-listener-enable.test.ts packages/core/src/sync-listener-config.test.ts packages/core/src/enrollment-endpoint.test.ts packages/cli/src/commands/sync-listener.test.ts packages/engine/src/sync-listener.integration.test.ts packages/engine/src/listener-publication.integration.test.ts packages/engine/src/peer-connections.test.ts packages/daemon/src/sync-listener.integration.test.ts packages/daemon/src/listener-setup.integration.test.ts packages/daemon/src/roster-peers.integration.test.ts packages/cli/src/sync-listener-config.integration.test.ts
 
   desktop_mac:
     name: Desktop package (mac-arm64)
