@@ -464,6 +464,43 @@ describe("Planning navigation", () => {
     expect(newWeek - oldWeek).toBe(7 * 86_400_000);
   });
 
+  it("lets an edit return to the saved week plan and resume its draft after reopening", async () => {
+    const saveWeekPlan = vi.fn();
+    Object.assign(window.todu.planning, {
+      getWeekPlan: vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          minimum: "A saved minimum",
+          focusProjects: [{ id: "existing", name: "Existing Focus" }],
+          taskIds: [],
+        },
+      }),
+      getWeekReview: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      saveWeekPlan,
+    });
+    Object.assign(window.todu, {
+      task: { list: vi.fn().mockResolvedValue({ ok: true, value: [] }) },
+    });
+    const app = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit week plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Existing Focus" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to week plan" }));
+    expect(screen.getByRole("heading", { name: "Week plan" })).toBeTruthy();
+    expect(screen.getByText("Existing Focus")).toBeTruthy();
+    expect(saveWeekPlan).not.toHaveBeenCalled();
+    app.unmount();
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Resume editing" }));
+    expect(screen.getByRole("heading", { name: "Choose Focus Projects" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove Existing Focus" })).toBeNull();
+    expect(saveWeekPlan).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "only shows saved material for a past week (review saved: %s)",
     async (hasReview) => {
@@ -492,10 +529,16 @@ describe("Planning navigation", () => {
         expect(screen.queryByRole("button", { name })).toBeNull();
       }
       if (hasReview) {
-        fireEvent.click(screen.getByRole("button", { name: "View review" }));
+        const tabs = screen.getByRole("group", { name: "Week view" });
+        expect(within(tabs).getByRole("button", { name: "Plan", pressed: true })).toBeTruthy();
+        fireEvent.click(within(tabs).getByRole("button", { name: "Review" }));
+        expect(within(tabs).getByRole("button", { name: "Review", pressed: true })).toBeTruthy();
         expect(screen.getByText("Last week’s saved review")).toBeTruthy();
+        expect(screen.queryByText("Last week’s saved plan")).toBeNull();
+        fireEvent.click(within(tabs).getByRole("button", { name: "Plan" }));
+        expect(screen.getByText("Last week’s saved plan")).toBeTruthy();
       } else {
-        expect(screen.queryByRole("button", { name: "View review" })).toBeNull();
+        expect(screen.queryByRole("group", { name: "Week view" })).toBeNull();
       }
       expect(generateWeekReview).not.toHaveBeenCalled();
     },
@@ -506,6 +549,12 @@ describe("Planning navigation", () => {
     expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     expect(screen.getByRole("heading", { name: "Plan" })).toBeTruthy();
+    const cadence = screen.getByRole("group", { name: "Plan cadence" });
+    expect(
+      within(cadence)
+        .getAllByRole("button")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Week", "Quarter"]);
   });
 
   it("reopens a saved quarter and keeps a different quarter empty", async () => {
@@ -587,14 +636,16 @@ describe("Planning navigation", () => {
     fireEvent.click(switcher.getByRole("button", { name: "Review" }));
     expect(screen.getByText("Own quarter impression")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Focus Projects" })).toBeNull();
-    const wins = screen.getByText("What went well", { selector: "summary" });
-    const improvements = screen.getByText("What could improve", { selector: "summary" });
-    expect(wins.closest("details")?.open).toBe(false);
-    expect(improvements.closest("details")?.open).toBe(false);
-    fireEvent.click(wins);
-    expect(wins.closest("details")?.open).toBe(true);
-    expect(screen.getByText("Recorded a rough take.").closest("details")).toBe(wins.parentElement);
-    expect(improvements.closest("details")?.open).toBe(false);
+    const sections = within(screen.getByRole("group", { name: "Quarter review sections" }));
+    expect(sections.getByRole("button", { name: "Summary", pressed: true })).toBeTruthy();
+    expect(screen.queryByText("Recorded a rough take.")).toBeNull();
+    fireEvent.click(sections.getByRole("button", { name: "What went well" }));
+    expect(screen.getByText("Recorded a rough take.")).toBeTruthy();
+    expect(screen.queryByText("Own quarter impression")).toBeNull();
+    expect(screen.queryByText("Keep practice slots short.")).toBeNull();
+    fireEvent.click(sections.getByRole("button", { name: "What could improve" }));
+    expect(screen.getByText("Keep practice slots short.")).toBeTruthy();
+    expect(screen.queryByText("Recorded a rough take.")).toBeNull();
     fireEvent.click(switcher.getByRole("button", { name: "Plan" }));
     expect(screen.getByRole("heading", { name: "Focus Projects" })).toBeTruthy();
     expect(screen.queryByText("Own quarter impression")).toBeNull();

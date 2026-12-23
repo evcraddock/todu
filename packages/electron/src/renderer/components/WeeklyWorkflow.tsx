@@ -13,6 +13,7 @@ import type { ReviewTaskScope } from "../types/window.js";
 import { FocusProjectPicker } from "./FocusProjectPicker.js";
 import { GoalPlanningChat } from "./GoalPlanningChat.js";
 import { MarkdownEditor } from "./MarkdownEditor.js";
+import { PlanReviewTabs } from "./PlanReviewTabs.js";
 
 const blankPlan: WeekPlanInput = { minimum: "", focusProjects: [], taskIds: [] };
 function quarterForWeek(weekStart: string) {
@@ -28,24 +29,29 @@ function localDateKey() {
 const dayAt = (key: string, offset: number) =>
   new Date(Date.parse(`${key}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
 
+type WeekEditPage = "edit" | "alignment";
+
 function KeepWeekWorkspace({
   week,
   page,
   alignment,
+  pausedAt,
   draft,
   step,
   projectFilter,
-}: Omit<WeekWorkspace, "page"> & {
+}: Omit<WeekWorkspace, "page" | "paused"> & {
   week: string;
+  pausedAt: WeekEditPage | null;
   page: WeekWorkspace["page"] | "plan";
 }) {
   useEffect(() => {
     writeWeekWorkspace(
       week,
-      page === "plan"
+      page === "plan" && !pausedAt
         ? null
         : {
-            page,
+            page: pausedAt ?? (page === "plan" ? "edit" : page),
+            ...(pausedAt ? { paused: true } : {}),
             draft,
             step,
             projectFilter,
@@ -54,7 +60,7 @@ function KeepWeekWorkspace({
             alignment,
           },
     );
-  }, [week, page, draft, step, projectFilter, alignment]);
+  }, [week, page, draft, step, projectFilter, alignment, pausedAt]);
   return null;
 }
 
@@ -83,9 +89,17 @@ export function WeeklyWorkflow({
   const [draft, setDraft] = useState(() => readWeekWorkspace(weekStart)?.draft ?? blankPlan);
   const [prior, setPrior] = useState<WeekReviewReport | null>(null);
   const [page, setPage] = useState<"plan" | WeekWorkspace["page"]>(() => {
-    const saved = readWeekWorkspace(weekStart)?.page;
+    const workspace = readWeekWorkspace(weekStart);
+    if (workspace?.paused) return "plan";
+    const saved = workspace?.page;
     if (saved !== "review" && weekEnd < localDateKey()) return "plan";
     return saved ?? "plan";
+  });
+  const [pausedAt, setPausedAt] = useState<WeekEditPage | null>(() => {
+    const workspace = readWeekWorkspace(weekStart);
+    return workspace?.paused && (workspace.page === "edit" || workspace.page === "alignment")
+      ? workspace.page
+      : null;
   });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -202,6 +216,12 @@ export function WeeklyWorkflow({
   }
 
   function edit() {
+    if (pausedAt) {
+      setPage(pausedAt);
+      setPausedAt(null);
+      return;
+    }
+    setAlignment(undefined);
     setDraft(plan ?? blankPlan);
     setStep(0);
     setPage("edit");
@@ -430,7 +450,11 @@ export function WeeklyWorkflow({
         step={step}
         projectFilter={projectFilter}
         alignment={alignment}
+        pausedAt={pausedAt}
       />
+      {review && (screen === "plan" || screen === "review") && (
+        <PlanReviewTabs label="Week view" value={screen} onChange={setPage} />
+      )}
       {screen === "plan" && (
         <>
           <h3>Week plan</h3>
@@ -460,29 +484,19 @@ export function WeeklyWorkflow({
           ) : (
             <p>No weekly plan yet.</p>
           )}
-          {(!ended || review) && (
+          {!ended && (
             <div className="quarter-suggestion-actions">
-              {!ended &&
-                (plan ? (
-                  <button type="button" className="btn btn-secondary" onClick={edit}>
-                    Edit week plan
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void runPriorReview()}
-                  >
-                    Start planning
-                  </button>
-                ))}
-              {review && (
+              {plan ? (
+                <button type="button" className="btn btn-secondary" onClick={edit}>
+                  {pausedAt ? "Resume editing" : "Edit week plan"}
+                </button>
+              ) : (
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setPage("review")}
+                  className="btn btn-primary"
+                  onClick={() => void runPriorReview()}
                 >
-                  View review
+                  Start planning
                 </button>
               )}
             </div>
@@ -571,7 +585,23 @@ export function WeeklyWorkflow({
       )}
       {(screen === "edit" || screen === "alignment") && (
         <>
-          <p className="review-preflight-kicker">Plan the week</p>
+          <div className="quarter-walkthrough-header">
+            <p className="review-preflight-kicker">Plan the week</p>
+            {plan && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || checkingAlignment || checkingProjects || updateTask.isPending}
+                onClick={() => {
+                  setPausedAt(screen);
+                  setError("");
+                  setPage("plan");
+                }}
+              >
+                Back to week plan
+              </button>
+            )}
+          </div>
           <div className="quarter-walkthrough-header">
             <h3 aria-live="polite">{stepTitle}</h3>
             {step > 0 && (

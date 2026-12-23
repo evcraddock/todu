@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { FocusProjectPicker } from "../components/FocusProjectPicker.js";
 import { GoalPlanningChat } from "../components/GoalPlanningChat.js";
 import { MarkdownEditor } from "../components/MarkdownEditor.js";
+import { PlanReviewTabs } from "../components/PlanReviewTabs.js";
 import { QuarterPlanReport } from "../components/QuarterPlanReport.js";
 import { QuarterReviewReport, splitQuarterReview } from "../components/QuarterReviewReport.js";
 import { WeeklyWorkflow } from "../components/WeeklyWorkflow.js";
@@ -32,7 +33,7 @@ import type {
   WeeklyPlanPreview,
 } from "../types/window.js";
 
-const periods = ["Day", "Week", "Quarter", "Year"] as const;
+const periods = ["Week", "Quarter"] as const;
 type Period = (typeof periods)[number];
 
 function quarterPeriodKey(date: Date): string {
@@ -44,14 +45,10 @@ function move(period: Period, date: Date, step: number): Date {
   const m = date.getMonth();
   const d = date.getDate();
   switch (period) {
-    case "Day":
-      return new Date(y, m, d + step);
     case "Week":
       return new Date(y, m, d + 7 * step);
     case "Quarter":
       return new Date(y, Math.floor(m / 3) * 3 + 3 * step, 1);
-    case "Year":
-      return new Date(y + step, 0, 1);
   }
 }
 
@@ -70,8 +67,6 @@ function describePeriod(period: Period, date: Date): string {
     day: "numeric",
     year: "numeric",
   });
-  if (period === "Day") return full.format(date);
-  if (period === "Year") return String(y);
   if (period === "Quarter") {
     const quarter = Math.floor(m / 3);
     const first = new Date(y, quarter * 3, 1);
@@ -525,49 +520,73 @@ type QuarterReviewScreen =
   | "review-notes"
   | "unplanned";
 
+const quarterReviewSections = [
+  { id: "summary", title: "Summary" },
+  { id: "wentWell", title: "What went well" },
+  { id: "couldImprove", title: "What could improve" },
+] as const;
+
 function SavedReviewNotes({
   review,
-  collapsePasses = false,
+  tabbed = false,
 }: {
   review: QuarterReviewInput;
-  collapsePasses?: boolean;
+  tabbed?: boolean;
 }) {
+  const [view, setView] = useState<(typeof quarterReviewSections)[number]["id"]>("summary");
   return (
     <>
-      {review.analysis && (
-        <section aria-label="Generated quarterly review">
-          <h4>AI review</h4>
-          <QuarterReviewReport markdown={review.analysis.markdown} />
-        </section>
+      {tabbed && (
+        <div
+          className="tab-bar quarter-page-switch"
+          role="group"
+          aria-label="Quarter review sections"
+        >
+          {quarterReviewSections.map(({ id, title }) => (
+            <button
+              key={id}
+              type="button"
+              className={`tab-bar-item${view === id ? " tab-bar-item-active" : ""}`}
+              aria-pressed={view === id}
+              onClick={() => setView(id)}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
       )}
-      <h4>Overall impression</h4>
-      {review.impression.trim() ? (
-        <MarkdownEditor value={review.impression} editable={false} />
-      ) : (
-        <p>No impression recorded.</p>
+      {(!tabbed || view === "summary") && (
+        <>
+          {review.analysis && (
+            <section aria-label="Generated quarterly review">
+              <h4>AI review</h4>
+              <QuarterReviewReport markdown={review.analysis.markdown} />
+            </section>
+          )}
+          <h4>Overall impression</h4>
+          {review.impression.trim() ? (
+            <MarkdownEditor value={review.impression} editable={false} />
+          ) : (
+            <p>No impression recorded.</p>
+          )}
+        </>
       )}
-      {(["wentWell", "couldImprove"] as const).map((kind) => {
-        const title = kind === "wentWell" ? "What went well" : "What could improve";
-        const sections = review.sections.filter((section) => section[kind].trim());
-        const notes = sections.length ? (
-          sections.map((section) => (
-            <div className="quarter-goal" key={section.id}>
-              <strong>{section.name}</strong>
-              <MarkdownEditor value={section[kind]} editable={false} />
-            </div>
-          ))
-        ) : (
-          <p key={kind}>No notes recorded.</p>
-        );
-        return collapsePasses ? (
-          <details key={kind}>
-            <summary>{title}</summary>
-            {notes}
-          </details>
-        ) : (
-          <section key={kind}>
-            <h4>{title}</h4>
-            {notes}
+      {quarterReviewSections.map(({ id, title }) => {
+        if (id === "summary" || (tabbed && view !== id)) return null;
+        const sections = review.sections.filter((section) => section[id].trim());
+        return (
+          <section key={id} aria-label={title}>
+            {!tabbed && <h4>{title}</h4>}
+            {sections.length ? (
+              sections.map((section) => (
+                <div className="quarter-goal" key={section.id}>
+                  <strong>{section.name}</strong>
+                  <MarkdownEditor value={section[id]} editable={false} />
+                </div>
+              ))
+            ) : (
+              <p>No notes recorded.</p>
+            )}
           </section>
         );
       })}
@@ -1257,28 +1276,11 @@ function QuarterPreview({
           </>
         )}
         {screen === "plan" && currentReview && (
-          <div className="tab-bar quarter-page-switch" role="group" aria-label="Quarter view">
-            <button
-              type="button"
-              className={`tab-bar-item${quarterPage === "plan" ? " tab-bar-item-active" : ""}`}
-              aria-pressed={quarterPage === "plan"}
-              onClick={() => setQuarterPage("plan")}
-            >
-              Plan
-            </button>
-            <button
-              type="button"
-              className={`tab-bar-item${quarterPage === "review" ? " tab-bar-item-active" : ""}`}
-              aria-pressed={quarterPage === "review"}
-              onClick={() => setQuarterPage("review")}
-            >
-              Review
-            </button>
-          </div>
+          <PlanReviewTabs label="Quarter view" value={quarterPage} onChange={setQuarterPage} />
         )}
         {screen === "plan" && quarterPage === "review" && currentReview && (
           <section className="quarter-ai-overview" aria-label={`${quarterKey} review`}>
-            <SavedReviewNotes review={currentReview} collapsePasses />
+            <SavedReviewNotes review={currentReview} tabbed />
           </section>
         )}
         {screen === "plan" && (quarterPage === "plan" || !currentReview) && (

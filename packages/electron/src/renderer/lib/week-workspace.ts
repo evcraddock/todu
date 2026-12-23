@@ -5,6 +5,7 @@ const prefix = "todu:week-workspace:v1:";
 
 export type WeekWorkspace = {
   page: "review" | "prior" | "edit" | "alignment";
+  paused?: true;
   step: number;
   projectIntentsStep?: true;
   projectPages?: true;
