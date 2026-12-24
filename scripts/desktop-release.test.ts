@@ -69,18 +69,7 @@ async function packagedFixture() {
       electronRuntime: "41.10.7",
     }),
   );
-  for (const name of ["core", "engine"])
-    write(`node_modules/@todu/${name}/package.json`, JSON.stringify({ version: "4.5.6" }));
-  write("node_modules/@automerge/automerge/package.json", JSON.stringify({ version: "3.5.0" }));
-  write(
-    "node_modules/@automerge/automerge-repo/dist/helpers/throttle.js",
-    "Math.max(0, lastCall + delay - Date.now())",
-  );
-  mkdirSync(path.join(directory, "packages/daemon/dist"));
-  for (const name of ["entrypoint.js", "runtime.js", "rpc.js", "transport.js", "process.js"]) {
-    write(`dist/daemon/${name}`, `// Fixture ${name}\n`);
-    writeFileSync(path.join(directory, "packages/daemon/dist", name), `// Fixture ${name}\n`);
-  }
+  write("node_modules/@todu/core/package.json", JSON.stringify({ version: "4.5.6" }));
   const pack = () => {
     // The ASAR API resolves before its writable finishes; CLI exit drains fixture writes.
     const result = spawnSync(
@@ -109,7 +98,7 @@ describe("desktop release metadata", () => {
     expect(config.electronVersion).toBeUndefined();
   });
 
-  it("selects the matching architecture CLI instead of the build host binary", () => {
+  it("only includes the assistant worker, not a platform CLI", () => {
     expect(config.extraResources).toEqual([
       {
         from: "assistant-worker",
@@ -123,12 +112,11 @@ describe("desktop release metadata", () => {
         ]),
       },
     ]);
-    expect(config.linux.extraResources[0].from).toMatch(
-      /^\.\.\/\.\.\/dist\/cli\/todu-cli-linux-\$\{arch\}$/,
-    );
-    expect(config.mac.extraResources[0].from).toMatch(
-      /^\.\.\/\.\.\/dist\/cli\/todu-cli-darwin-\$\{arch\}$/,
-    );
+    for (const platform of ["linux", "mac", "win"])
+      expect(config[platform].extraResources).toBeUndefined();
+    expect(config.deb.afterInstall).toBeUndefined();
+    expect(config.deb.afterRemove).toBeUndefined();
+    expect(config.nsis.include).toBeUndefined();
   });
 
   it("uses an installer-safe executable and consistent Linux desktop identity", () => {
@@ -190,7 +178,7 @@ describe("desktop release metadata", () => {
 
   it("validates the requested tag's checkout and builds only its resolved commit", () => {
     expect(workflow).toMatch(/ref: \$\{\{ github\.event\.inputs\.tag \|\| github\.ref \}\}/);
-    expect(workflow.match(/ref: \$\{\{ needs.validate.outputs.source_sha \}\}/g)).toHaveLength(4);
+    expect(workflow.match(/ref: \$\{\{ needs.validate.outputs.source_sha \}\}/g)).toHaveLength(3);
     expect(workflow).toContain('node scripts/validate-desktop-release.mjs "$TAG"');
   });
 
@@ -201,8 +189,8 @@ describe("desktop release metadata", () => {
     for (const suffix of ["linux-x86_64.AppImage", "linux-amd64.deb", "mac-arm64.dmg"])
       expect(workflow).toContain(`${suffix}" release-assets/`);
     expect(workflow.match(/cp "artifacts\/electron-/g)).toHaveLength(3);
-    expect(workflow).toContain("validate:daemon-bundle:linux");
-    expect(workflow).toContain("validate:daemon-bundle:mac");
+    expect(workflow).toContain("validate:desktop:linux");
+    expect(workflow).toContain("validate:desktop:mac");
   });
 });
 
@@ -230,8 +218,7 @@ describe("Apple Silicon-only macOS support", () => {
     expect(release.jobs["build-macos"]["runs-on"]).toBe("macos-15");
     expect(workflow).not.toMatch(/darwin-x64|mac-x64|macos-latest|macos-15-intel/);
     expect(makefile).not.toContain("bun-darwin-x64");
-    for (const target of ["linux-x64", "linux-arm64", "darwin-arm64", "windows-x64"])
-      expect(workflow).toContain(`todu-cli-${target}`);
+    expect(workflow).not.toMatch(/todu-cli-|Upload CLI|setup-bun/);
     expect(config.mac.target).toEqual([{ target: "dmg", arch: ["arm64"] }]);
     expect(config.linux.target).toEqual([
       { target: "deb", arch: ["x64"] },
@@ -240,7 +227,7 @@ describe("Apple Silicon-only macOS support", () => {
     expect(config.win.target).toEqual([{ target: "nsis", arch: ["x64"] }]);
     expect(manifest.scripts["dist:mac"]).toMatch(/--mac --arm64$/);
     expect(manifest.scripts["dist:mac:dir"]).toMatch(/--mac dir --arm64$/);
-    expect(manifest.scripts["validate:daemon-bundle:mac"]).toContain("mac-arm64/todu.app");
+    expect(manifest.scripts["validate:desktop:mac"]).toContain("mac-arm64/todu.app");
     expect(makefile).toContain("node packages/electron/scripts/macos-support.mjs");
     expect(makefile).not.toContain("dist:mac:dir -- --$$(node -p process.arch)");
     expect(workflow).toContain("sha256sum * > SHA256SUMS.txt");
@@ -272,7 +259,7 @@ describe("Apple Silicon-only macOS support", () => {
     const result = spawnSync(
       process.execPath,
       [
-        path.join(rootDir, "packages/electron/scripts/validate-daemon-bundle.mjs"),
+        path.join(rootDir, "packages/electron/scripts/validate-desktop.mjs"),
         "--app-bundle",
         path.join(directory, "mac-arm64/todu.app"),
       ],
@@ -381,16 +368,20 @@ describe("packaged desktop contents", () => {
     ).toThrow(/Affected build-tool/);
   });
 
-  it("rejects a stale compiled daemon despite matching version metadata", async () => {
+  it.each([
+    "dist/daemon/runtime.js",
+    "node_modules/@todu/engine/index.js",
+    "node_modules/@todu/cli/index.js",
+  ])("rejects desktop service runtime at %s", async (filename) => {
     const fixture = await packagedFixture();
-    fixture.write("dist/daemon/runtime.js", "// Stale runtime\n");
+    fixture.write(filename, "// Unexpected service code\n");
     await fixture.pack();
     const { validatePackagedContents } = await import(
       "../packages/electron/scripts/desktop-validation.mjs"
     );
     expect(() =>
       validatePackagedContents({ appPath: fixture.appPath, rootDir: fixture.directory }),
-    ).toThrow("Bundled daemon differs");
+    ).toThrow("Desktop bundle contains a CLI, engine, or daemon runtime");
   });
 });
 

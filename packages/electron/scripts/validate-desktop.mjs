@@ -25,7 +25,7 @@ if (args.has("app-bundle")) {
 }
 if (!executablePath || !appPath)
   throw new Error(
-    "Usage: validate-daemon-bundle.mjs (--unpacked-dir <path> | --app-bundle <path> | --executable <path> --app-path <path>)",
+    "Usage: validate-desktop.mjs (--unpacked-dir <path> | --app-bundle <path> | --executable <path> --app-path <path>)",
   );
 await validatePackagedDesktop({
   executablePath,

@@ -10,7 +10,6 @@ import { openPlanningWorkspace } from "./planning-workspace.js";
 interface RegisterIpcHandlersOptions {
   daemon: Pick<DaemonConnectionManager, "request">;
   storagePath: string;
-  restartDaemon?: () => Promise<void>;
 }
 
 type IpcHandler = (_event: unknown, ...args: unknown[]) => Promise<unknown> | unknown;
@@ -158,10 +157,6 @@ export function createDaemonIpcHandlers(
     "todu:sync:enrollment-deny": (_event, requestId) =>
       invokeRaw("sync.enrollmentDeny", { requestId }),
     "todu:sync:daemon-status": () => invokeRaw("daemon.status"),
-    "todu:sync:restart-daemon": () => {
-      if (!options.restartDaemon) throw new Error("Daemon restart is unavailable");
-      return options.restartDaemon();
-    },
     "todu:sync:listener-settings": async () => {
       const { configPath } = await invokeRaw<{ configPath: string }>("sync.serverStatus");
       return getListenerSettings(configPath);

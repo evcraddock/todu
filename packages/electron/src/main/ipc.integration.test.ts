@@ -243,15 +243,13 @@ describe("createDaemonIpcHandlers", () => {
     expect(daemon.request).toHaveBeenCalledWith("sync.serverConfigure", { settings });
   });
 
-  it("invokes the injected daemon lifecycle restart", async () => {
-    const restartDaemon = vi.fn().mockResolvedValue(undefined);
+  it("does not expose desktop daemon process control through IPC", () => {
     const handlers = createDaemonIpcHandlers({
       daemon: { request: vi.fn() },
       storagePath: "/tmp/todu-ipc-test",
-      restartDaemon,
     });
-    await handlers["todu:sync:restart-daemon"](undefined);
-    expect(restartDaemon).toHaveBeenCalledOnce();
+    expect(handlers["todu:sync:daemon-status"]).toBeTypeOf("function");
+    expect(handlers["todu:sync:restart-daemon"]).toBeUndefined();
   });
 
   it.each([

@@ -52,12 +52,12 @@ export async function stopValidatedProcess({ child, timeoutMs = 10000 }) {
   }).finally(() => clearTimeout(timer));
   if (forced)
     throw new Error(
-      "Packaged daemon required forced termination; storage completion is unconfirmed",
+      "Standalone daemon required forced termination; storage completion is unconfirmed",
     );
   assert.equal(
     child.exitCode,
     0,
-    `Packaged daemon failed graceful shutdown: exit=${child.exitCode}, signal=${child.signalCode}`,
+    `Standalone daemon failed graceful shutdown: exit=${child.exitCode}, signal=${child.signalCode}`,
   );
 }
 
@@ -85,8 +85,6 @@ export function validatePackagedContents({ appPath, rootDir }) {
     "Packaged desktop version mismatch",
   );
   assert.equal(readJson("node_modules/@todu/core/package.json").version, expected.core);
-  assert.equal(readJson("node_modules/@todu/engine/package.json").version, expected.engine);
-  assert.equal(readJson("node_modules/@automerge/automerge/package.json").version, "3.5.0");
   const files = asar.listPackage(appPath);
   const affected = files.filter((name) =>
     /node_modules\/(sprintf-js|roarr|global-agent|@electron\/get)(\/|$)/.test(name),
@@ -107,18 +105,11 @@ export function validatePackagedContents({ appPath, rootDir }) {
       `Affected build-tool reference in shipped JavaScript: ${name}`,
     );
   }
-  for (const name of ["entrypoint.js", "runtime.js", "rpc.js", "transport.js", "process.js"]) {
-    assert.deepEqual(
-      extract(`dist/daemon/${name}`),
-      fs.readFileSync(path.join(rootDir, "packages/daemon/dist", name)),
-      `Bundled daemon differs from tested build: ${name}`,
-    );
-  }
-  assert.match(
-    extract("node_modules/@automerge/automerge-repo/dist/helpers/throttle.js").toString(),
-    /Math\.max\(0, lastCall \+ delay - Date\.now\(\)\)/,
-    "Bundled Repo save timer repair is missing",
+  assert.ok(
+    !files.some((name) => /^(?:dist[/\\]daemon|node_modules[/\\]@todu[/\\](?:daemon|engine|cli))(?:[/\\]|$)/.test(name.replace(/^[/\\]/, ""))),
+    "Desktop bundle contains a CLI, engine, or daemon runtime",
   );
+  assert.ok(!fs.existsSync(path.join(path.dirname(appPath), "cli")), "Desktop includes a bundled CLI");
   return expected;
 }
 
@@ -138,7 +129,7 @@ export async function waitForCatalog({ request, timeoutMs = 10000 }) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(
-    "Packaged daemon did not finish opening its catalog before the readiness deadline",
+    "Standalone daemon did not finish opening its catalog before the readiness deadline",
   );
 }
 
@@ -151,7 +142,7 @@ function createRpcClient(socket) {
     pending.clear();
   };
   socket.on("error", failPending);
-  socket.on("close", () => failPending(new Error("Packaged daemon closed the RPC client")));
+  socket.on("close", () => failPending(new Error("Standalone daemon closed the RPC client")));
   socket.on("data", (chunk) => {
     buffer += chunk.toString();
     let newline;
@@ -199,7 +190,7 @@ async function connectWhenReady({ socketPath, child, getStderr }) {
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null)
-      throw new Error(`Packaged daemon exited before readiness: ${getStderr()}`);
+      throw new Error(`Standalone daemon exited before readiness: ${getStderr()}`);
     const socket = net.createConnection(socketPath);
     const connected = await new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -219,7 +210,7 @@ async function connectWhenReady({ socketPath, child, getStderr }) {
     if (connected) return socket;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new Error(`Packaged daemon readiness timed out: ${getStderr()}`);
+  throw new Error(`Standalone daemon readiness timed out: ${getStderr()}`);
 }
 
 export async function validatePackagedDesktop({ executablePath, appPath, rootDir }) {
@@ -243,17 +234,13 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
       versions.electronRuntime,
       "Packaged Electron runtime differs from approved dependency",
     );
-    const cliPath = path.join(
-      path.dirname(appPath),
-      "cli",
-      process.platform === "win32" ? "todu.exe" : "todu",
-    );
-    const cliVersion = runExecutable({ executablePath: cliPath, args: ["--version"], env });
-    assert.equal(cliVersion, versions.cli, "Packaged CLI version mismatch");
-    runExecutable({ executablePath: cliPath, args: ["--help"], env });
+    // Run the independent daemon with Node, never with the packaged desktop executable.
+    const daemonEnv = { ...env };
+    delete daemonEnv.ELECTRON_RUN_AS_NODE;
+    const daemonEntry = path.join(rootDir, "packages/daemon/dist/entrypoint.js");
     for (const reopened of [false, true]) {
-      const child = spawn(executablePath, [path.join(appPath, "dist/daemon/entrypoint.js")], {
-        env,
+      const child = spawn(process.execPath, [daemonEntry], {
+        env: daemonEnv,
         stdio: ["ignore", "pipe", "pipe"],
       });
       let stderr = "";
@@ -281,20 +268,20 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
           assert.equal(
             hello.catalog.id,
             catalogId,
-            "Packaged daemon changed catalog after graceful shutdown",
+            "Standalone daemon changed catalog after graceful shutdown",
           );
           const projects = await request("project.list");
           assert.ok(
             projects.some(
               (project) =>
-                project.id === projectId && project.name === "Desktop bundle persistence fixture",
+                project.id === projectId && project.name === "Desktop standalone persistence fixture",
             ),
-            "Packaged daemon did not persist the accepted mutation",
+            "Standalone daemon did not persist the accepted mutation",
           );
         } else {
           catalogId = hello.catalog.id;
           const project = await request("project.create", {
-            input: { name: "Desktop bundle persistence fixture" },
+            input: { name: "Desktop standalone persistence fixture" },
           });
           projectId = project.id;
           assert.ok(projectId, "Packaged mutation returned no project ID");
@@ -309,7 +296,7 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
       }
       assert.ok(
         !fs.existsSync(env.TODU_DAEMON_SOCKET),
-        "Packaged daemon left its socket after shutdown",
+        "Standalone daemon left its socket after shutdown",
       );
     }
     assert.ok(
@@ -322,7 +309,7 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
       JSON.stringify({
         versions,
         catalogId,
-        checks: ["runtime", "contents", "cli", "subscribed-shutdown", "persisted-reopen"],
+        checks: ["runtime", "contents", "external-daemon", "subscribed-shutdown", "persisted-reopen"],
       }),
     );
     succeeded = true;

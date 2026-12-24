@@ -174,7 +174,6 @@ const api = {
     enrollmentDeny: (requestId: string) =>
       ipcRenderer.invoke("todu:sync:enrollment-deny", requestId),
     daemonStatus: () => ipcRenderer.invoke("todu:sync:daemon-status"),
-    restartDaemon: () => ipcRenderer.invoke("todu:sync:restart-daemon"),
     listenerSettings: () => ipcRenderer.invoke("todu:sync:listener-settings"),
     configureListener: (enabled: boolean) =>
       ipcRenderer.invoke("todu:sync:configure-listener", enabled),

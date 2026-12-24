@@ -1,7 +1,7 @@
 {
   "name": "@todu/electron",
   "version": "0.27.0",
-  "description": "todu desktop app — local-first task management",
+  "description": "todu desktop app \u2014 local-first task management",
   "desktopName": "todu.desktop",
   "author": {
     "name": "evcraddock",
@@ -15,7 +15,7 @@
     "dev": "npm run setup:assistant-worker && electron-vite dev",
     "setup:assistant-worker": "npm ci --prefix assistant-worker --workspaces=false --omit=dev --no-audit --no-fund",
     "test:layout": "electron scripts/test-detail-layout.cjs",
-    "build": "npm --prefix ../../ run build --workspace=@todu/daemon && npm run setup:assistant-worker && electron-vite build && node scripts/bundle-daemon.mjs",
+    "build": "npm run setup:assistant-worker && electron-vite build && node scripts/write-desktop-runtime.mjs",
     "preview": "electron-vite preview",
     "dist": "electron-builder --config electron-builder.yml",
     "dist:linux": "electron-builder --config electron-builder.yml --linux",
@@ -24,11 +24,11 @@
     "dist:mac:dir": "electron-builder --config electron-builder.yml --mac dir --arm64",
     "dist:win": "electron-builder --config electron-builder.yml --win",
     "dist:win:dir": "electron-builder --config electron-builder.yml --win dir",
-    "validate:daemon-bundle:linux": "node scripts/validate-daemon-bundle.mjs --unpacked-dir ../../dist/installers/linux-unpacked",
-    "validate:daemon-bundle:mac": "node scripts/validate-daemon-bundle.mjs --app-bundle ../../dist/installers/mac-arm64/todu.app",
-    "validate:daemon-bundle:win": "node scripts/validate-daemon-bundle.mjs --unpacked-dir ../../dist/installers/win-unpacked",
     "generate:icons": "node scripts/generate-icons.mjs",
-    "generate:tray-icon": "swift scripts/generate-tray-icon.swift"
+    "generate:tray-icon": "swift scripts/generate-tray-icon.swift",
+    "validate:desktop:linux": "node scripts/validate-desktop.mjs --unpacked-dir ../../dist/installers/linux-unpacked",
+    "validate:desktop:mac": "node scripts/validate-desktop.mjs --app-bundle ../../dist/installers/mac-arm64/todu.app",
+    "validate:desktop:win": "node scripts/validate-desktop.mjs --unpacked-dir ../../dist/installers/win-unpacked"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.11.0",
@@ -40,7 +40,6 @@
     "@tiptap/react": "3.32.0",
     "@tiptap/starter-kit": "3.32.0",
     "@todu/core": "*",
-    "@todu/engine": "*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tiptap-markdown": "0.9.0",
@@ -52,6 +51,7 @@
     "@electron-toolkit/utils": "^4.0.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
+    "@todu/engine": "*",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",

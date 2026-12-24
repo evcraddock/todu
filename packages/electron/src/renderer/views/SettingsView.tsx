@@ -80,11 +80,8 @@ export function SettingsView({
   const [listenerSaving, setListenerSaving] = useState(false);
   const [listenerError, setListenerError] = useState<string | null>(null);
 
-  const [daemonRestarting, setDaemonRestarting] = useState(false);
-
   const [daemonStatus, setDaemonStatus] = useState<DaemonStatus | null>(null);
   const [daemonStatusError, setDaemonStatusError] = useState<string | null>(null);
-  const [daemonRestartError, setDaemonRestartError] = useState<string | null>(null);
 
   // Sync state
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -187,7 +184,7 @@ export function SettingsView({
   }, [activeTab]);
 
   useEffect(() => {
-    if ((activeTab !== "status" && activeTab !== "sync") || daemonRestarting) return;
+    if (activeTab !== "status" && activeTab !== "sync") return;
     let disposed = false;
     let fetching = false;
     const refresh = async () => {
@@ -214,7 +211,7 @@ export function SettingsView({
       disposed = true;
       clearInterval(interval);
     };
-  }, [activeTab, daemonRestarting]);
+  }, [activeTab]);
 
   // Keep sync status live via push events
   useEffect(() => {
@@ -439,27 +436,6 @@ export function SettingsView({
       .then(setSyncStatus)
       .catch(() => {});
   }, []);
-
-  const handleDaemonRestart = async () => {
-    setDaemonRestarting(true);
-    setDaemonRestartError(null);
-    try {
-      await window.todu.sync.restartDaemon();
-      const [status, listener, daemon] = await Promise.all([
-        window.todu.sync.status(),
-        window.todu.sync.listenerSettings(),
-        window.todu.sync.daemonStatus(),
-      ]);
-      setDaemonStatus(daemon);
-      setDaemonStatusError(null);
-      setSyncStatus(status);
-      setListenerSettings(listener);
-    } catch (error) {
-      setDaemonRestartError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setDaemonRestarting(false);
-    }
-  };
 
   const handleListenerToggle = async (enabled: boolean) => {
     setListenerSaving(true);
@@ -1289,7 +1265,7 @@ export function SettingsView({
                       type="checkbox"
                       role="switch"
                       checked={listenerSettings?.enabled ?? false}
-                      disabled={!listenerSettings || listenerSaving || daemonRestarting}
+                      disabled={!listenerSettings || listenerSaving}
                       onChange={(event) => void handleListenerToggle(event.target.checked)}
                     />
                     Allow direct sync
@@ -1458,9 +1434,7 @@ export function SettingsView({
       <div className="settings-content" hidden={activeTab !== "status"}>
         <div className="settings-section">
           <h3 className="section-title">Daemon</h3>
-          {daemonRestarting ? (
-            <p className="settings-hint">Restarting...</p>
-          ) : daemonStatus ? (
+          {daemonStatus ? (
             <dl className="settings-status-list">
               <dt>State</dt>
               <dd>{daemonStatus.state}</dd>
@@ -1480,33 +1454,16 @@ export function SettingsView({
               {daemonStatusError ? "Daemon unavailable" : "Loading daemon status..."}
             </p>
           )}
-          {daemonStatusError && !daemonRestarting && (
+          {daemonStatusError && (
             <p className="settings-oauth-error" role="alert">
               {daemonStatusError}
             </p>
           )}
-          <div className="settings-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm btn-with-icon"
-              disabled={daemonRestarting || listenerSaving || serverSaving || !daemonStatus}
-              onClick={() => void handleDaemonRestart()}
-            >
-              <Icon name="recurring" />
-              {daemonRestarting ? "Restarting daemon..." : "Restart daemon"}
-            </button>
-            {daemonRestarting && (
-              <span className="settings-hint" role="status">
-                Waiting for the daemon to reconnect...
-              </span>
-            )}
-          </div>
-
-          {daemonRestartError && (
-            <p className="settings-oauth-error" role="alert">
-              {daemonRestartError}
-            </p>
-          )}
+          <p className="settings-hint">
+            The daemon is installed and managed separately. Use your service manager or the
+            npm-installed <code>todu daemon restart</code> command to restart it. This app
+            reconnects automatically.
+          </p>
         </div>
       </div>
     </div>

@@ -14,6 +14,7 @@ files:
   - resources/app-icon.png
   - resources/trayTemplate*.png
   - "!dist/**/*.map"
+  - "!dist/daemon/**"
 
 extraResources:
   - from: assistant-worker
@@ -33,14 +34,10 @@ extraMetadata:
 
 beforePack: ./scripts/macos-support.mjs
 
-# Bundle the matching platform/architecture CLI, not the build host's binary.
 # Linux
 linux:
   executableName: todu
   syncDesktopName: true
-  extraResources:
-    - from: "../../dist/cli/todu-cli-linux-${arch}"
-      to: cli/todu
   target:
     - target: deb
       arch: [x64]
@@ -62,14 +59,9 @@ deb:
     - xdg-utils
     - libatspi2.0-0
     - libuuid1
-  afterInstall: build/linux/after-install.sh
-  afterRemove: build/linux/after-remove.sh
 
 # macOS — Apple Silicon only
 mac:
-  extraResources:
-    - from: "../../dist/cli/todu-cli-darwin-${arch}"
-      to: cli/todu
   target:
     - target: dmg
       arch: [arm64]
@@ -89,9 +81,6 @@ dmg:
 
 # Windows
 win:
-  extraResources:
-    - from: ../../dist/cli/todu-cli-windows-x64.exe
-      to: cli/todu.exe
   target:
     - target: nsis
       arch: [x64]
@@ -100,5 +89,4 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  include: build/win/installer.nsh
   perMachine: true

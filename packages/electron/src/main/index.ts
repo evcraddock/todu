@@ -16,7 +16,6 @@ import {
   type DaemonConnectionResult,
   resolveDaemonSocketPath,
 } from "./daemon-connection-manager.js";
-import { createDaemonRestarter } from "./daemon-restart.js";
 import { ensureDaemonReady } from "./daemon-startup.js";
 import { createDaemonToduClient } from "./daemon-todu-client.js";
 import { createDesktopErrorLog, formatDesktopStartupError } from "./error-log.js";
@@ -152,14 +151,6 @@ async function init(): Promise<void> {
   registerIpcHandlers({
     daemon: daemonConnectionManager,
     storagePath,
-    restartDaemon: createDaemonRestarter({
-      daemon: daemonConnectionManager,
-      appPath: app.getAppPath(),
-      packaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      storagePath,
-      socketPath,
-    }),
   });
 
   // Create the main window
