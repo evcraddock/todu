@@ -47,7 +47,7 @@ import {
 import type { DaemonRpcMethodHandler, DaemonRpcNamespaceHandlers } from "./rpc.js";
 
 export interface CreateCoreNamespaceHandlersOptions {
-  getTodu: () => Todu | null;
+  getTodu: () => Todu | null | Promise<Todu | null>;
 }
 
 export function createCoreNamespaceHandlers(
@@ -468,27 +468,25 @@ export function createProjectTaskLabelNoteNamespaceHandlers(
 }
 
 function createMethodExecutor(
-  getTodu: () => Todu | null,
+  getTodu: CreateCoreNamespaceHandlersOptions["getTodu"],
 ): (
   operation: (request: ProtocolRequestFrame, todu: Todu) => Promise<Result<unknown, ToduError>>,
 ) => DaemonRpcMethodHandler {
   return (operation) => {
     return async (request) => {
-      const todu = getTodu();
-      if (!todu) {
-        return createProtocolErrorFrame(
-          request.id,
-          createProtocolError(
-            "PRECONDITION_FAILED",
-            "No active dataset is available; complete pending enrollment or wait for startup",
-            {
-              method: request.method,
-            },
-          ),
-        );
-      }
-
       try {
+        const todu = await getTodu();
+        if (!todu) {
+          return createProtocolErrorFrame(
+            request.id,
+            createProtocolError(
+              "PRECONDITION_FAILED",
+              "No active dataset is available; complete pending enrollment or wait for startup",
+              { method: request.method },
+            ),
+          );
+        }
+
         const result = await operation(request, todu);
         if (result.ok) {
           return createProtocolSuccessFrame(request.id, normalizeSuccessValue(result.value));

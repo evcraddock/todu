@@ -292,10 +292,13 @@ export function createTaskNamespaces(
     });
   }
 
-  async function loadTaskListDoc(docId: string): Promise<DocHandle<TaskListDocument>> {
+  async function loadTaskListDoc(
+    docId: string,
+    backfillSearchIndex = true,
+  ): Promise<DocHandle<TaskListDocument>> {
     const handle = await repo.find<TaskListDocument>(docId as DocumentId);
     migrateTaskListDoc(handle);
-    await backfillDescriptionSearchIndex(handle);
+    if (backfillSearchIndex) await backfillDescriptionSearchIndex(handle);
     return handle;
   }
 
@@ -481,7 +484,8 @@ export function createTaskNamespaces(
         : Object.values(catalogDoc.taskListDocIds);
 
       for (const docId of docIds) {
-        const handle = await loadTaskListDoc(docId);
+        // Browsing tasks does not need to open older description documents.
+        const handle = await loadTaskListDoc(docId, searchQuery !== undefined);
         const doc = handle.doc();
         if (!doc) continue;
 

@@ -1359,6 +1359,13 @@ describe("task namespace", () => {
       await removeDescriptionSearchIndex(tmpDir, projectId, created.value.id);
       todu = await createTodu({ storagePath: tmpDir });
 
+      const before = await readTaskDocumentChangeCounts(todu, projectId, created.value.id);
+      expect(await todu.task.list({ projectId })).toMatchObject({
+        ok: true,
+        value: [{ id: created.value.id }],
+      });
+      expect(await readTaskDocumentChangeCounts(todu, projectId, created.value.id)).toEqual(before);
+
       const result = await todu.task.search("framework");
       expect(result.ok).toBe(true);
       if (!result.ok) return;

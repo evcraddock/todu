@@ -1,6 +1,6 @@
 {
   "name": "@todu/recurring-worker",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Standalone recurring automation worker plugin for todu daemon",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,8 +21,8 @@
     "typecheck": "tsc -p tsconfig.build.json --noEmit"
   },
   "dependencies": {
-    "@todu/core": "^0.28.0",
-    "@todu/engine": "^0.24.4"
+    "@todu/core": "^0.29.0",
+    "@todu/engine": "^0.25.0"
   },
   "publishConfig": {
     "access": "public"

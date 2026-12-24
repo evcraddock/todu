@@ -1,5 +1,14 @@
 # @todu/cli
 
+## 0.25.3
+
+### Patch Changes
+
+- Release weekly and quarterly planning through the standalone daemon. Wait for the local catalog before serving data requests during startup.
+- Updated dependencies
+  - @todu/engine@0.25.0
+  - @todu/daemon@0.29.0
+
 ## 0.25.2
 
 ### Patch Changes

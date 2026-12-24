@@ -1,5 +1,11 @@
 # @todu/core
 
+## 0.29.0
+
+### Minor Changes
+
+- Release weekly and quarterly planning through the standalone daemon. Wait for the local catalog before serving data requests during startup.
+
 ## 0.28.0
 
 ### Minor Changes

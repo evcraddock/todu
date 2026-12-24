@@ -1,5 +1,13 @@
 # @todu/herdr-todu
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @todu/core@0.29.0
+  - @todu/cli@0.25.3
+
 ## 0.1.1
 
 ### Patch Changes

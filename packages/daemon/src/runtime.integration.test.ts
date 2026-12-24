@@ -53,6 +53,50 @@ describe("createDaemonRuntime", () => {
     await runtime.stop();
   });
 
+  it("holds an early quarter request until the local catalog is open", async () => {
+    const createTodu = engine.createTodu;
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    const spy = vi.spyOn(engine, "createTodu").mockImplementation(async (config) => {
+      await gate;
+      return createTodu(config);
+    });
+    const runtime = createDaemonRuntime({ storagePath: tmpDir });
+    const startup = runtime.start();
+    try {
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+      const socketPath = runtime.config().socketPath;
+      expect(
+        await sendRequest(socketPath, {
+          id: "hello",
+          method: "daemon.hello",
+          params: { protocolVersion: DAEMON_PROTOCOL_VERSION },
+        }),
+      ).toHaveProperty("result");
+
+      const quarter = sendRequest(socketPath, {
+        id: "early-quarter",
+        method: "planning.getQuarter",
+        params: { period: "2026-Q4" },
+      });
+      const outcome = await Promise.race([
+        quarter.then(() => "replied"),
+        new Promise((resolve) => setTimeout(() => resolve("waiting"), 40)),
+      ]);
+      expect(outcome).toBe("waiting");
+      releaseCatalog();
+      expect(await quarter).toMatchObject({ id: "early-quarter", result: null });
+      await startup;
+    } finally {
+      releaseCatalog();
+      await startup.catch(() => {});
+      await runtime.stop();
+      spy.mockRestore();
+    }
+  });
+
   it("keeps the existing daemon reachable after a competing runtime fails startup", async () => {
     const first = createDaemonRuntime({ storagePath: tmpDir });
     const second = createDaemonRuntime({ storagePath: tmpDir });
