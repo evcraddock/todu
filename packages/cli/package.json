@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.build.json --noEmit"
   },
   "dependencies": {
+    "@todu/core": "^0.29.0",
     "@todu/daemon": "^0.29.0",
     "@todu/engine": "^0.25.0",
     "commander": "^15.0.0",

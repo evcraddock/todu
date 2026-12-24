@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DAEMON_PROTOCOL_VERSION } from "@todu/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -398,7 +399,7 @@ describe("packaged desktop validation isolation", () => {
     const { waitForCatalog } = await import("../packages/electron/scripts/desktop-validation.mjs");
     let calls = 0;
     const request = async () => ({
-      protocolVersion: "1",
+      protocolVersion: DAEMON_PROTOCOL_VERSION,
       catalog: { id: ++calls === 1 ? null : "ready-catalog" },
     });
     expect(await waitForCatalog({ request })).toMatchObject({ catalog: { id: "ready-catalog" } });
@@ -409,7 +410,7 @@ describe("packaged desktop validation isolation", () => {
     const { waitForCatalog } = await import("../packages/electron/scripts/desktop-validation.mjs");
     await expect(
       waitForCatalog({
-        request: async () => ({ protocolVersion: "1", catalog: { id: null } }),
+        request: async () => ({ protocolVersion: DAEMON_PROTOCOL_VERSION, catalog: { id: null } }),
         timeoutMs: 1,
       }),
     ).rejects.toThrow("readiness deadline");

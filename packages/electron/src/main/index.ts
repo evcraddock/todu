@@ -1,4 +1,5 @@
 import path from "node:path";
+import { formatDaemonProtocolMismatch } from "@todu/core";
 import { app, BrowserWindow, dialog } from "electron";
 import { setupAgent, teardownAgent } from "./agent.js";
 import {
@@ -31,6 +32,7 @@ let daemonConnectionManager: DaemonConnectionManager | null = null;
 let isQuitting = false;
 let daemonVersion: string | undefined;
 let daemonSocketPath: string | undefined;
+let reportedDaemonMismatch = false;
 
 app.setAppLogsPath();
 const errorLog = createDesktopErrorLog({ directory: app.getPath("logs") });
@@ -65,7 +67,7 @@ function assertRequestOk<T>(
       new Error(`Daemon ${method} failed: ${result.error.code} ${result.error.message}`, {
         cause: result.error,
       }),
-      { code: result.error.code },
+      { code: result.error.code, details: result.error.details },
     );
   }
 }
@@ -87,6 +89,7 @@ async function init(): Promise<void> {
         });
         assertRequestOk(hello, "daemon.hello");
         daemonVersion = hello.value.daemonVersion;
+        reportedDaemonMismatch = false;
         await subscribeRendererToDaemonEvents({ request });
       },
       onReconnected: async ({ request }) => {
@@ -99,6 +102,26 @@ async function init(): Promise<void> {
         if (!isQuitting) errorLog.write("disconnect", reason, errorContext());
       },
       onReconnectScheduled: (info) => {
+        if (
+          getMainWindow() &&
+          !reportedDaemonMismatch &&
+          typeof info.reason === "object" &&
+          info.reason !== null &&
+          "code" in info.reason &&
+          info.reason.code === "PROTOCOL_MISMATCH"
+        ) {
+          reportedDaemonMismatch = true;
+          const details =
+            "details" in info.reason &&
+            typeof info.reason.details === "object" &&
+            info.reason.details !== null
+              ? (info.reason.details as Record<string, unknown>)
+              : undefined;
+          dialog.showErrorBox(
+            "Todu daemon incompatible",
+            formatDaemonProtocolMismatch("Todu Desktop", details),
+          );
+        }
         errorLog.write("reconnect", info.reason, {
           ...errorContext(),
           attempt: info.attempt,
@@ -177,7 +200,12 @@ app
   .then(init)
   .catch((error) => {
     errorLog.write("startup", error, errorContext());
-    dialog.showErrorBox("todu startup failed", formatDesktopStartupError(error, errorLog));
+    const compatibilityError =
+      error instanceof Error && "code" in error && error.code === "PROTOCOL_MISMATCH";
+    dialog.showErrorBox(
+      compatibilityError ? "Todu daemon incompatible" : "todu startup failed",
+      formatDesktopStartupError(error, errorLog),
+    );
     app.quit();
   });
 

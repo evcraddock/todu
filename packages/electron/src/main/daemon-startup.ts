@@ -1,3 +1,4 @@
+import { formatDaemonProtocolMismatch } from "@todu/core";
 import type {
   DaemonConnectionError,
   DaemonConnectionManager,
@@ -37,7 +38,7 @@ export async function ensureDaemonReady(
     if (hello.error.code === "PROTOCOL_MISMATCH") {
       throw Object.assign(
         new Error(
-          `Local daemon is incompatible (${lastError}). ${options.protocolMismatchHint ?? "Use desktop and daemon releases with compatible protocol versions."}`,
+          `Local daemon is incompatible (${lastError}). ${formatDaemonProtocolMismatch("Todu Desktop", hello.error.details)}${options.protocolMismatchHint ? ` ${options.protocolMismatchHint}` : ""}`,
           { cause: hello.error },
         ),
         { code: hello.error.code },

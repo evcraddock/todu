@@ -1,5 +1,6 @@
 export * from "./config.js";
 export * from "./constants.js";
+export * from "./daemon-compatibility.js";
 export * from "./enrollment.js";
 export * from "./enrollment-endpoint.js";
 export * from "./planning.js";
