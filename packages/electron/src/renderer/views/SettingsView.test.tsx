@@ -121,7 +121,6 @@ describe("SettingsView", () => {
             transport: { kind: "uds", path: "/tmp/todu-dev.sock", mode: 384 },
             catalog: { id: "catalog-current" },
           }),
-          restartDaemon: vi.fn().mockResolvedValue(undefined),
           listenerSettings: vi.fn().mockResolvedValue({ enabled: false }),
           configureListener: vi.fn().mockImplementation(async (enabled: boolean) => ({ enabled })),
           configureServer: vi.fn(),
@@ -438,47 +437,7 @@ describe("SettingsView", () => {
     expect((toggle as HTMLInputElement).checked).toBe(false);
   });
 
-  it("restarts the daemon and refreshes listener status after reconnection", async () => {
-    let finishRestart!: () => void;
-    vi.mocked(window.todu.sync.restartDaemon).mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishRestart = resolve;
-        }),
-    );
-    render(<SettingsView themePreference="system" onThemeChange={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Status", exact: true }));
-    const restart = screen.getByRole("button", { name: "Restart daemon" });
-    await waitFor(() => expect((restart as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(restart);
-    expect(screen.getByRole("button", { name: "Restarting daemon..." })).toBeDefined();
-    expect(
-      (screen.getByRole("button", { name: "Restarting daemon..." }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    syncStatus.mockResolvedValue({
-      listener: { state: "listening" },
-      local: { mode: "standalone" },
-      remote: { state: "disconnected" },
-    });
-    await act(async () => finishRestart());
-    expect(await screen.findByText("Healthy")).toBeDefined();
-    expect(window.todu.sync.restartDaemon).toHaveBeenCalledOnce();
-  });
-
-  it("shows restart failures and lets the user retry", async () => {
-    vi.mocked(window.todu.sync.restartDaemon).mockRejectedValue(new Error("Restart failed"));
-    render(<SettingsView themePreference="system" onThemeChange={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Status", exact: true }));
-    const restart = screen.getByRole("button", { name: "Restart daemon" });
-    await waitFor(() => expect((restart as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(restart);
-    expect((await screen.findByRole("alert")).textContent).toBe("Restart failed");
-    expect(
-      (screen.getByRole("button", { name: "Restart daemon" }) as HTMLButtonElement).disabled,
-    ).toBe(false);
-  });
-
-  it("shows daemon details in Status and keeps restart out of Sync", async () => {
+  it("shows daemon details and external service guidance without a restart button", async () => {
     render(<SettingsView themePreference="system" onThemeChange={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Sync", exact: true }));
     expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
@@ -486,7 +445,8 @@ describe("SettingsView", () => {
     expect(await screen.findByText("Healthy")).toBeDefined();
     expect(screen.getByText("/tmp/todu-dev.sock")).toBeDefined();
     expect(screen.getByText("running", { selector: "dd" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Restart daemon" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+    expect(screen.getByText("todu daemon restart")).toBeDefined();
   });
 
   it("shows an unavailable daemon without leaving stale healthy details", async () => {

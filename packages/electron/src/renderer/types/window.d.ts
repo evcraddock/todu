@@ -224,7 +224,6 @@ export interface ToduSyncApi {
   enrollmentApprove(requestId: string): Promise<unknown>;
   enrollmentDeny(requestId: string): Promise<unknown>;
   daemonStatus(): Promise<DaemonStatus>;
-  restartDaemon(): Promise<void>;
   listenerSettings(): Promise<{ enabled?: boolean; bind?: string; port?: number }>;
   configureListener(enabled: boolean): Promise<{ enabled?: boolean; bind?: string; port?: number }>;
   devices(): Promise<Device[]>;

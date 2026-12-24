@@ -8,13 +8,13 @@ todu is a local-first task management project with CLI, terminal UI, and Electro
 
 ### Desktop app (recommended on Linux and Apple Silicon macOS)
 
-See [Desktop settings](docs/desktop-settings.md) for model connections, sync setup, and daemon restart controls.
+See [Desktop settings](docs/desktop-settings.md) for model connections, sync setup, and daemon status.
 
 List pages remember filter dropdowns and sort selections locally on this computer. Each page keeps its own preferences; use **Clear filters** to clear its filters. Project and assignee dropdowns list names alphabetically.
 
 New Task and New Project dialogs include a larger Markdown description editor with formatting controls. The dialogs resize to fit smaller windows and scroll when needed.
 
-The desktop app is a client of your existing local daemon. Start the daemon explicitly with `todu daemon start` (or configure a user service), then open the desktop app. Desktop startup and reconnect never automatically launch, replace, or restart a daemon. If connection fails, the error explains how to check the daemon and where to find the desktop error log. See [Daemon Service Operations](docs/daemon-service-operations.md).
+The desktop app is a client of your existing local daemon. Install it separately with `npm install -g @todu/daemon` and start it with your user service manager or the npm-installed CLI, then open the desktop app. Desktop startup and reconnect never automatically launch, replace, or restart a daemon. If connection fails, the error explains how to check the daemon and where to find the desktop error log. See [Daemon Service Operations](docs/daemon-service-operations.md).
 
 #### Linux install
 
@@ -54,7 +54,7 @@ Windows desktop packaging is not released yet because the local daemon transport
 
 ### CLI companion (optional)
 
-The CLI is optional for task management, but you need an explicitly started daemon for desktop usage. Use the CLI to start it or configure a daemon user service. macOS releases also bundle a CLI at `/Applications/todu.app/Contents/Resources/cli/todu`; run that executable with `daemon start` if you do not have `todu` on your PATH. The desktop app itself does not manage daemon lifetime.
+The CLI is optional for task management, but you need an explicitly started daemon for desktop usage. Use the CLI to start it or configure a daemon user service. The desktop app itself does not manage daemon lifetime.
 
 Use the CLI when you want power-user workflows like:
 

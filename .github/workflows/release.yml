@@ -16,7 +16,6 @@ concurrency:
 
 env:
   NODE_VERSION: "24"
-  BUN_VERSION: "1.3.11"
 
 jobs:
   # ===========================================================================
@@ -69,11 +68,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
       - name: Install dependencies
         run: npm ci
 
@@ -83,39 +77,13 @@ jobs:
       - name: Check (lint + unit tests)
         run: make check-ci && make test
 
-      - name: Build CLI binaries (linux)
-        run: |
-          npm run build
-          mkdir -p dist/cli
-          bun build --compile --target=bun-linux-x64-baseline packages/cli/src/index.ts --outfile dist/cli/todu-cli-linux-x64
-          bun build --compile --target=bun-linux-arm64 packages/cli/src/index.ts --outfile dist/cli/todu-cli-linux-arm64
-          # Also build native binary for electron bundling
-          bun build --compile packages/cli/src/index.ts --outfile dist/cli/todu
-
-      - name: Smoke test standalone CLI binary (linux x64)
-        run: |
-          dist/cli/todu-cli-linux-x64 --version
-          dist/cli/todu-cli-linux-x64 --help > /dev/null
-
-          if strings dist/cli/todu-cli-linux-x64 | grep -F "/node_modules/@automerge/automerge/dist/mjs/wasm_bindgen_output/nodejs/automerge_wasm_bg.wasm" > /dev/null; then
-            echo "::error::Standalone CLI contains nodejs Automerge wasm file path reference"
-            exit 1
-          fi
-
       - name: Build Electron (linux)
         run: |
+          npm run build
           make build-electron
           npm run --workspace=packages/electron dist:linux:dir
-          npm run --workspace=packages/electron validate:daemon-bundle:linux
+          npm run --workspace=packages/electron validate:desktop:linux
           npm run --workspace=packages/electron dist:linux -- --linux AppImage deb
-
-      - name: Upload CLI binaries
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: cli-linux
-          path: |
-            dist/cli/todu-cli-linux-x64
-            dist/cli/todu-cli-linux-arm64
 
       - name: Upload Electron installers
         uses: actions/upload-artifact@v7.0.1
@@ -142,37 +110,20 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
       - name: Install dependencies
         run: npm ci
 
       - name: Prepare Electron binary
         run: node scripts/install-electron-binary.mjs
 
-      - name: Build CLI binary (macOS arm64)
+      - name: Build Electron (macOS)
         run: |
           node packages/electron/scripts/macos-support.mjs --require-macos
           npm run build
-          mkdir -p dist/cli
-          bun build --compile --target=bun-darwin-arm64 packages/cli/src/index.ts --outfile dist/cli/todu-cli-darwin-arm64
-
-      - name: Build Electron (macOS)
-        run: |
           make build-electron
           npm run --workspace=packages/electron dist:mac:dir
-          npm run --workspace=packages/electron validate:daemon-bundle:mac
+          npm run --workspace=packages/electron validate:desktop:mac
           npm run --workspace=packages/electron dist:mac
-
-      - name: Upload CLI binaries
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: cli-macos
-          path: |
-            dist/cli/todu-cli-darwin-arm64
 
       - name: Upload Electron installers
         uses: actions/upload-artifact@v7.0.1
@@ -182,51 +133,12 @@ jobs:
             dist/installers/*-mac-arm64.dmg
             dist/installers/mac-arm64/**
 
-  build-windows:
-    name: Build Windows CLI
-    needs: validate
-    runs-on: windows-2025
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.0
-        with:
-          ref: ${{ needs.validate.outputs.source_sha }}
-
-      - name: Set up Node
-        uses: actions/setup-node@v6.4.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build CLI binary (Windows)
-        run: |
-          npm run build
-          mkdir -p dist/cli
-          bun build --compile packages/cli/src/index.ts --outfile dist/cli/todu-cli-windows-x64.exe
-          cp dist/cli/todu-cli-windows-x64.exe dist/cli/todu
-          cp dist/cli/todu-cli-windows-x64.exe dist/cli/todu.exe
-        shell: bash
-
-      - name: Upload CLI binary
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: cli-windows
-          path: dist/cli/todu-cli-windows-x64.exe
-
   # ===========================================================================
   # Release: create GitHub Release with all artifacts
   # ===========================================================================
   release:
     name: Create Release
-    needs: [validate, build-linux, build-macos, build-windows]
+    needs: [validate, build-linux, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -250,6 +162,7 @@ jobs:
           VERSION="${{ needs.validate.outputs.version }}"
           node scripts/validate-desktop-release.mjs "v$VERSION" > desktop-versions.json
           CLI_VERSION=$(node -p 'require("./desktop-versions.json").cli')
+          DAEMON_VERSION=$(node -p 'require("./desktop-versions.json").daemon')
           # Extract the changelog section for this version
           if [ -f CHANGELOG.md ]; then
             # Extract content between this version header and the next
@@ -261,7 +174,8 @@ jobs:
               "Release v${VERSION}" \
               "" \
               "## Install" \
-              "- Desktop: download the platform installer from this release. macOS requires Apple Silicon (arm64). The packaged app bundles the local daemon runtime." \
+              "- Desktop: download the platform installer from this release. macOS requires Apple Silicon (arm64). Install and start the separate npm daemon before opening the app." \
+              "- Daemon: npm install -g @todu/daemon@${DAEMON_VERSION}, then start it with your service manager." \
               "- CLI (optional power-user companion): npm install -g @todu/cli@${CLI_VERSION}. Companion npm versions are independent of the desktop version.")
           fi
 
@@ -275,12 +189,6 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           mkdir -p release-assets
-
-          # CLI binaries
-          cp artifacts/cli-linux/todu-cli-linux-x64 release-assets/
-          cp artifacts/cli-linux/todu-cli-linux-arm64 release-assets/
-          cp artifacts/cli-macos/todu-cli-darwin-arm64 release-assets/
-          cp artifacts/cli-windows/todu-cli-windows-x64.exe release-assets/
 
           # Electron installers
           cp "artifacts/electron-linux/todu-${VERSION}-linux-x86_64.AppImage" release-assets/

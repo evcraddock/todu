@@ -46,12 +46,9 @@ and the underlying sync commands.
 
 ## Status
 
-Status displays daemon health, runtime state, role, start time, and socket. Restart
-daemon waits for a new healthy instance before refreshing the view. The isolated
-dev app restarts its Overmind daemon process. Other contexts use the bundled CLI's
-lifecycle controls. A custom unmanaged daemon must be restarted through its own
-process manager; the app reports the failure rather than targeting an unrelated
-global service.
+Status displays daemon health, runtime state, role, start time, and socket.
+The desktop does not start or restart the daemon. Use the npm-installed CLI
+or the daemon's service manager; the desktop reconnects automatically.
 
 ## Journal editor
 

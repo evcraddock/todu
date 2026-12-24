@@ -161,20 +161,20 @@ build-electron: node_modules ## Build Electron app for distribution
 # Distribution
 # =============================================================================
 
-dist: check-bun build build-electron build-cli-binary ## Build installer for current platform
+dist: build-electron ## Build installer for current platform
 	npm run --workspace=packages/electron dist
 
-dist-linux: build-cli-binary build-electron ## Build validated Linux installers (.deb, .AppImage)
+dist-linux: build build-electron ## Build validated Linux installers (.deb, .AppImage)
 	npm run --workspace=packages/electron dist:linux:dir
-	npm run --workspace=packages/electron validate:daemon-bundle:linux
+	npm run --workspace=packages/electron validate:desktop:linux
 	npm run --workspace=packages/electron dist:linux
 
 check-macos-platform: node_modules ## Require native Apple Silicon Node.js for macOS package validation
 	node packages/electron/scripts/macos-support.mjs --require-macos
 
-dist-mac: check-macos-platform build-cli-binaries build-electron ## Build validated Apple Silicon macOS installers (.dmg)
+dist-mac: check-macos-platform build build-electron ## Build validated Apple Silicon macOS installers (.dmg)
 	npm run --workspace=packages/electron dist:mac:dir
-	npm run --workspace=packages/electron validate:daemon-bundle:mac
+	npm run --workspace=packages/electron validate:desktop:mac
 	npm run --workspace=packages/electron dist:mac
 
 dist-win: build build-electron ## Build Windows installer (.exe)
