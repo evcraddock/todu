@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-24
+
+### Fixed
+
+- Desktop installers no longer bundle or manage the Todu CLI or daemon. Desktop connects to the separately installed npm daemon, checks compatibility, and leaves service management to your OS or the npm tools.
+- Desktop releases no longer upload standalone CLI binaries. Install or update the CLI and TUI separately through npm.
+
 ## [0.27.0] - 2026-12-24
 
 ### Added
