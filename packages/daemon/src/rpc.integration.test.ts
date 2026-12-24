@@ -61,6 +61,48 @@ describe("createDaemonRpcRouter", () => {
     });
   });
 
+  it("keeps legacy protocol 1 clients connected without advertising protocol 2 planning", async () => {
+    const router = createDaemonRpcRouter();
+    const connection = {
+      socket: new net.Socket(),
+      subscriptions: new Set<never>(),
+      closed: false,
+    };
+    try {
+      const hello = await router.handleRequest(
+        { id: "legacy", method: "daemon.hello", params: { protocolVersion: "1" } },
+        context,
+        connection,
+      );
+      expect(hello).toMatchObject({
+        result: {
+          protocolVersion: "1",
+          capabilities: { methods: expect.arrayContaining(["task.list"]) },
+        },
+      });
+      if (!("result" in hello)) throw new Error("Expected legacy handshake success");
+      expect(hello.result).not.toMatchObject({
+        capabilities: { methods: expect.arrayContaining(["planning.getQuarter"]) },
+      });
+      expect(
+        await router.handleRequest(
+          { id: "plan", method: "planning.getQuarter", params: { period: "2026-Q4" } },
+          context,
+          connection,
+        ),
+      ).toMatchObject({ error: { code: "UNSUPPORTED_CAPABILITY" } });
+      expect(
+        await router.handleRequest(
+          { id: "ping", method: "daemon.ping", params: {} },
+          context,
+          connection,
+        ),
+      ).toMatchObject({ result: { ok: true } });
+    } finally {
+      connection.socket.destroy();
+    }
+  });
+
   it("returns daemon.ping healthy response", async () => {
     const router = createDaemonRpcRouter();
 

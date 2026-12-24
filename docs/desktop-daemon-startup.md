@@ -37,3 +37,7 @@ Desktop 0.23.3 shipping CLI 0.24.2 is expected: npm packages have independent ve
 - A packaged GUI smoke test against an isolated daemon opened the renderer, retained the public socket inode, preserved fixture project data, and left the daemon reachable after desktop exit. A separate deliberately absent-daemon fixture produced the new error guidance and persistent log without creating a daemon socket. The test dialog was dismissed and fixture processes stopped; the installed app and live dataset/daemon were not replaced or stopped.
 
 Whole-Electron explicit typechecking currently inherits a root exclusion that produces no inputs; overriding that exclusion reveals existing unrelated agent/tool/client-test type errors. The normal repository checks and Electron production build remain required. The changed connection/startup/logging modules are checked separately rather than treating unrelated errors as new task regressions.
+
+## Local RPC protocol 2
+
+Planning requires local RPC protocol 2. New Desktop, CLI, and TUI releases check the running daemon at connection time and explain how to update an incompatible installation. The new daemon also accepts protocol 1 for older clients but does not advertise or serve Planning on a negotiated protocol 1 connection. This version is independent of npm package versions and Automerge sync. Updating or restarting the standalone service is an explicit operator action.

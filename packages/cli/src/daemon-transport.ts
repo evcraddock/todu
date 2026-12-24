@@ -1,6 +1,7 @@
 import net, { type Socket } from "node:net";
+import { DAEMON_PROTOCOL_VERSION } from "@todu/core";
 
-export const DAEMON_PROTOCOL_VERSION = "1";
+export { DAEMON_PROTOCOL_VERSION };
 export const DEFAULT_CLI_DAEMON_CONNECT_TIMEOUT_MS = 1_000;
 export const DEFAULT_CLI_DAEMON_REQUEST_TIMEOUT_MS = 10_000;
 

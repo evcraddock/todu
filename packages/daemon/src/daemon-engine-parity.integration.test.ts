@@ -36,6 +36,290 @@ describe("daemon vs engine parity", () => {
     fs.rmSync(daemonDir, { recursive: true, force: true });
   });
 
+  it("reopens isolated quarterly plans after restarting the daemon", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const get = (period: string) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: `get-${period}`,
+        method: "planning.getQuarter",
+        params: { period },
+      });
+    const save = (period: string, input: unknown) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: `save-${period}`,
+        method: "planning.saveQuarter",
+        params: { period, input },
+      });
+    const first = {
+      focusProjects: [{ id: "demo-project", name: "Demo Project" }],
+      goals: [
+        {
+          id: "demo-project",
+          name: "Demo Project",
+          outcome: "**Ship a draft**\n\n- Check the mobile layout\n- Share the draft",
+          success: "Two **reader replies**",
+        },
+      ],
+    };
+    const second = {
+      lifeCategories: [{ id: "music", name: "Creative life" }],
+      focusProjects: [],
+      goals: [
+        { id: "music", name: "Music", outcome: "Record a demo", success: "One full rough take" },
+      ],
+    };
+    expect((await get("2026-Q4")).result).toBeNull();
+    expect((await save("2026-Q4", first)).result).toBeNull();
+    expect((await save("2027-Q1", second)).result).toBeNull();
+    expect(
+      (await save("2026-Q4", { focusProjects: [], goals: [{ outcome: "missing fields" }] })).error,
+    ).toBeTruthy();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await get("2026-Q4")).result).toEqual(first);
+    expect((await get("2027-Q1")).result).toEqual(second);
+    expect((await get("2027-Q2")).result).toBeNull();
+  });
+
+  it("persists the original review separately from the current and next quarter plans", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const call = (method: string, params: Record<string, unknown>) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: "review-persistence",
+        method,
+        params,
+      });
+    const period = "2026-Q4";
+    const next = "2027-Q1";
+    const review = {
+      impression: "**A useful quarter**",
+      sections: [
+        {
+          id: "music",
+          name: "Music",
+          wentWell: "- Finished a demo",
+          couldImprove: "- Protect a practice slot",
+        },
+      ],
+    };
+    const plan = { focusProjects: [], goals: [] };
+    expect((await call("planning.saveQuarter", { period, input: plan })).result).toBeNull();
+    expect((await call("planning.saveQuarter", { period: next, input: plan })).result).toBeNull();
+    expect((await call("planning.saveQuarterReview", { period, input: review })).result).toBeNull();
+    expect(
+      (
+        await call("planning.saveQuarterReview", {
+          period,
+          input: { impression: "bad", sections: [{ id: "music" }] },
+        })
+      ).error,
+    ).toBeTruthy();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getQuarterReview", { period })).result).toEqual(review);
+    expect((await call("planning.getQuarterReview", { period: next })).result).toBeNull();
+    expect((await call("planning.getQuarter", { period })).result).toEqual(plan);
+    expect((await call("planning.getQuarter", { period: next })).result).toEqual(plan);
+  });
+
+  it("locks an ended quarter only after its finished review is persisted, including after restart", async () => {
+    const call = (method: string, params: Record<string, unknown>) =>
+      sendRequest(runtime!.config().socketPath, { id: method, method, params });
+    const now = new Date();
+    const current = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`;
+    const plan = { focusProjects: [], goals: [] };
+    const edited = { focusProjects: [{ id: "test", name: "Test project" }], goals: [] };
+    const review = { impression: "Test review", sections: [] };
+    const finished = {
+      ...review,
+      analysis: {
+        markdown: "Finished review",
+        promptVersion: "test-v1",
+        modelId: "test",
+        generatedAt: "2026-12-22T12:00:00Z",
+      },
+    };
+    const past = "2000-Q1";
+    for (const period of [past, current]) {
+      expect((await call("planning.saveQuarter", { period, input: plan })).error).toBeUndefined();
+      expect((await call("planning.saveQuarter", { period, input: edited })).error).toBeUndefined();
+      expect(
+        (await call("planning.saveQuarterReview", { period, input: review })).error,
+      ).toBeUndefined();
+    }
+    expect(
+      (await call("planning.saveQuarter", { period: past, input: plan })).error,
+    ).toBeUndefined();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getQuarterReview", { period: past })).result).toEqual(review);
+    expect(
+      (await call("planning.saveQuarter", { period: past, input: edited })).error,
+    ).toBeUndefined();
+    for (const period of [past, current]) {
+      expect(
+        (await call("planning.saveQuarterReview", { period, input: finished })).error,
+      ).toBeUndefined();
+    }
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getQuarterReview", { period: past })).result).toEqual(finished);
+    const blocked = await call("planning.saveQuarter", { period: past, input: plan });
+    expect(blocked.error).toBeTruthy();
+    expect((await call("planning.getQuarter", { period: past })).result).toEqual(edited);
+    expect(
+      (await call("planning.saveQuarter", { period: current, input: plan })).error,
+    ).toBeUndefined();
+  });
+
+  it("collects the prior Sunday–Saturday week by actual task transitions and planned dates", async () => {
+    const call = async (method: string, params: Record<string, unknown>) => {
+      const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });
+      expect(reply.error).toBeUndefined();
+      return reply.result as Record<string, unknown>;
+    };
+    const project = await call("project.create", { input: { name: "Weekly evidence" } });
+    const plan = {
+      minimum: "Send the report",
+      focusProjects: [{ id: project.id, name: "Weekly evidence", intent: "Publish the test page" }],
+      taskIds: [],
+    };
+    await call("planning.saveWeekPlan", { period: "2026-12-13", input: plan });
+    expect(await call("planning.getWeekPlan", { period: "2026-12-13" })).toEqual(plan);
+
+    const seed = async (title: string, scheduledDate?: string) =>
+      call("task.create", {
+        input: {
+          title,
+          projectId: project.id,
+          createdAt: "2026-12-12T17:00:00Z",
+          scheduledDate,
+        },
+      });
+    const completed = await seed("Completed that week", "2026-12-13");
+    await call("task.update", {
+      id: completed.id,
+      input: { status: "done", updatedAt: "2026-12-18T18:00:00Z" },
+    });
+    await call("task.update", {
+      id: completed.id,
+      input: { title: "Edited later", updatedAt: "2026-12-21T18:00:00Z" },
+    });
+    const canceled = await seed("Canceled that week");
+    await call("task.update", {
+      id: canceled.id,
+      input: { status: "canceled", updatedAt: "2026-12-20T04:00:00Z" },
+    });
+    const moved = await seed("Scheduled then moved out", "2026-12-19");
+    await call("task.update", {
+      id: moved.id,
+      input: { scheduledDate: "2026-12-21", updatedAt: "2026-12-20T09:00:00Z" },
+    });
+    const next = await seed("Completed in next week");
+    await call("task.update", {
+      id: next.id,
+      input: { status: "done", updatedAt: "2026-12-20T06:00:00Z" },
+    });
+    await call("note.create", {
+      input: { content: "Weekly journal", journal: true, createdAt: "2026-12-19T15:00:00Z" },
+    });
+    const evidence = await call("planning.getWeekEvidence", {
+      period: "2026-12-13",
+      timezone: "America/Chicago",
+    });
+    expect(evidence.completedTasks).toEqual([
+      expect.objectContaining({ source: completed.id, title: "Completed that week" }),
+    ]);
+    expect(evidence.canceledTasks).toEqual([expect.objectContaining({ source: canceled.id })]);
+    expect(evidence.scheduledTasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: completed.id, scheduledDate: "2026-12-13" }),
+        expect.objectContaining({
+          source: moved.id,
+          scheduledDate: "2026-12-19",
+          statusAtWeekEnd: "active",
+        }),
+      ]),
+    );
+    expect(evidence.journal).toEqual([expect.objectContaining({ content: "Weekly journal" })]);
+    expect(evidence.habits).toEqual([]);
+  });
+
+  it("collects dated quarter evidence without confusing completion with later edits", async () => {
+    const call = async (method: string, params: Record<string, unknown>) => {
+      const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });
+      expect(reply.error).toBeUndefined();
+      return reply.result as Record<string, unknown>;
+    };
+    const project = await call("project.create", { input: { name: "Quarter evidence test" } });
+    const a = await call("task.create", {
+      input: {
+        title: "Q4 completion",
+        description: "Put a draft in front of three readers.",
+        projectId: project.id,
+        createdAt: "2026-10-01T14:00:00Z",
+      },
+    });
+    await call("task.update", {
+      id: a.id,
+      input: { status: "done", updatedAt: "2026-11-03T14:00:00Z" },
+    });
+    await call("task.update", {
+      id: a.id,
+      input: { title: "Edited in January", updatedAt: "2027-01-03T14:00:00Z" },
+    });
+    const b = await call("task.create", {
+      input: {
+        title: "Still open",
+        projectId: project.id,
+        createdAt: "2026-09-01T14:00:00Z",
+      },
+    });
+    await call("note.create", {
+      input: {
+        content: "Q4 comment on an open task",
+        entityType: "task",
+        entityId: b.id,
+        createdAt: "2026-11-01T18:00:00Z",
+      },
+    });
+    await call("note.create", {
+      input: {
+        content: "January comment out of range",
+        entityType: "task",
+        entityId: a.id,
+        createdAt: "2027-01-01T06:00:00Z",
+      },
+    });
+    await call("note.create", {
+      input: {
+        content: "Q4 standalone journal",
+        createdAt: "2027-01-01T05:59:00Z",
+      },
+    });
+    const result = await call("planning.getQuarterEvidence", {
+      period: "2026-Q4",
+      timezone: "America/Chicago",
+    });
+    expect(result.counts).toEqual({ completedTasks: 1, completedRecurringOccurrences: 0 });
+    expect(result.completedTasks).toEqual([
+      expect.objectContaining({
+        source: a.id,
+        title: "Q4 completion",
+        description: "Put a draft in front of three readers.",
+        completedAt: "2026-11-03T14:00:00.000Z",
+      }),
+    ]);
+    expect(result.taskComments).toEqual([
+      expect.objectContaining({ taskId: b.id, content: "Q4 comment on an open task" }),
+    ]);
+    expect(result.journal).toEqual([expect.objectContaining({ content: "Q4 standalone journal" })]);
+  });
+
   it("matches project CRUD semantics for representative flow", async () => {
     if (!engine || !runtime) {
       throw new Error("Expected test harness to initialize engine and daemon runtime");

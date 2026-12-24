@@ -1,5 +1,13 @@
 # @todu/recurring-worker
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @todu/core@0.29.0
+  - @todu/engine@0.25.0
+
 ## 0.2.1
 
 ### Patch Changes

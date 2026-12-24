@@ -2,6 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 import { createDaemonIpcHandlers, mapDaemonErrorToToduError } from "./ipc.js";
 
 describe("createDaemonIpcHandlers", () => {
+  it("routes quarterly plans to the built-in daemon API", async () => {
+    const input = { focusProjects: [], goals: [] };
+    const daemon = { request: vi.fn().mockResolvedValue({ ok: true, value: null }) };
+    const handlers = createDaemonIpcHandlers({ daemon, storagePath: "/tmp/todu-ipc-test" });
+    expect(await handlers["todu:planning:get-quarter"](undefined, "2026-Q4")).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(await handlers["todu:planning:save-quarter"](undefined, "2026-Q4", input)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(daemon.request).toHaveBeenNthCalledWith(1, "planning.getQuarter", { period: "2026-Q4" });
+    expect(daemon.request).toHaveBeenNthCalledWith(2, "planning.saveQuarter", {
+      period: "2026-Q4",
+      input,
+    });
+  });
+
   it("routes actor IPC handlers to daemon RPC and preserves Result contract", async () => {
     const daemon = {
       request: vi

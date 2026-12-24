@@ -1,5 +1,11 @@
 # @todu/tui
 
+## 0.27.1
+
+### Patch Changes
+
+- Negotiate daemon protocol 2 and explain how to update an incompatible running daemon.
+
 ## 0.27.0
 
 ### Minor Changes

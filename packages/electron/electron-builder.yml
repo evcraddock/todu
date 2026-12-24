@@ -15,6 +15,19 @@ files:
   - resources/trayTemplate*.png
   - "!dist/**/*.map"
 
+extraResources:
+  - from: assistant-worker
+    to: assistant-worker
+    filter:
+      - package.json
+      - worker.mjs
+      - channel.mjs
+      - runtime.mjs
+      - service.mjs
+      - quarterly-review-prompt.mjs
+      - prompts/*.md
+      - node_modules/**/*
+
 extraMetadata:
   main: dist/main/index.js
 

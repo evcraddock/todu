@@ -47,7 +47,7 @@ import {
 import type { DaemonRpcMethodHandler, DaemonRpcNamespaceHandlers } from "./rpc.js";
 
 export interface CreateCoreNamespaceHandlersOptions {
-  getTodu: () => Todu | null;
+  getTodu: () => Todu | null | Promise<Todu | null>;
 }
 
 export function createCoreNamespaceHandlers(
@@ -56,6 +56,51 @@ export function createCoreNamespaceHandlers(
   const method = createMethodExecutor(options.getTodu);
 
   return {
+    planning: {
+      getWeekPlan: method(async (request, todu) =>
+        todu.planning.getWeekPlan(getRequiredStringParam(request, "period")),
+      ),
+      saveWeekPlan: method(async (request, todu) =>
+        todu.planning.saveWeekPlan(getRequiredStringParam(request, "period"), request.params.input),
+      ),
+      getWeekReview: method(async (request, todu) =>
+        todu.planning.getWeekReview(getRequiredStringParam(request, "period")),
+      ),
+      saveWeekReview: method(async (request, todu) =>
+        todu.planning.saveWeekReview(
+          getRequiredStringParam(request, "period"),
+          request.params.input,
+        ),
+      ),
+
+      getWeekEvidence: method(async (request, todu) =>
+        todu.planning.getWeekEvidence(
+          getRequiredStringParam(request, "period"),
+          getRequiredStringParam(request, "timezone"),
+        ),
+      ),
+      getQuarterEvidence: method(async (request, todu) =>
+        todu.planning.getQuarterEvidence(
+          getRequiredStringParam(request, "period"),
+          getRequiredStringParam(request, "timezone"),
+        ),
+      ),
+      getQuarterReview: method(async (request, todu) =>
+        todu.planning.getQuarterReview(getRequiredStringParam(request, "period")),
+      ),
+      saveQuarterReview: method(async (request, todu) =>
+        todu.planning.saveQuarterReview(
+          getRequiredStringParam(request, "period"),
+          request.params.input,
+        ),
+      ),
+      getQuarter: method(async (request, todu) =>
+        todu.planning.getQuarter(getRequiredStringParam(request, "period")),
+      ),
+      saveQuarter: method(async (request, todu) =>
+        todu.planning.saveQuarter(getRequiredStringParam(request, "period"), request.params.input),
+      ),
+    },
     device: {
       localId: method(async (_request, todu) => todu.device.localId()),
       list: method(async (_request, todu) => todu.device.list()),
@@ -423,27 +468,25 @@ export function createProjectTaskLabelNoteNamespaceHandlers(
 }
 
 function createMethodExecutor(
-  getTodu: () => Todu | null,
+  getTodu: CreateCoreNamespaceHandlersOptions["getTodu"],
 ): (
   operation: (request: ProtocolRequestFrame, todu: Todu) => Promise<Result<unknown, ToduError>>,
 ) => DaemonRpcMethodHandler {
   return (operation) => {
     return async (request) => {
-      const todu = getTodu();
-      if (!todu) {
-        return createProtocolErrorFrame(
-          request.id,
-          createProtocolError(
-            "PRECONDITION_FAILED",
-            "No active dataset is available; complete pending enrollment or wait for startup",
-            {
-              method: request.method,
-            },
-          ),
-        );
-      }
-
       try {
+        const todu = await getTodu();
+        if (!todu) {
+          return createProtocolErrorFrame(
+            request.id,
+            createProtocolError(
+              "PRECONDITION_FAILED",
+              "No active dataset is available; complete pending enrollment or wait for startup",
+              { method: request.method },
+            ),
+          );
+        }
+
         const result = await operation(request, todu);
         if (result.ok) {
           return createProtocolSuccessFrame(request.id, normalizeSuccessValue(result.value));

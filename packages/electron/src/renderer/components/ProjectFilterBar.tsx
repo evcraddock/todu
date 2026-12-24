@@ -2,6 +2,25 @@ import type { ProjectFilter, ProjectStatus, TaskPriority } from "@todu/core/brow
 import type { ReactNode } from "react";
 import { Icon } from "./Icon.js";
 
+function ProjectSearchInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}): ReactNode {
+  return (
+    <input
+      type="search"
+      className="search-input"
+      aria-label="Search projects"
+      placeholder="Search projects…"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
 export function ProjectFilterBar({
   filter,
   onFilterChange,
@@ -23,13 +42,9 @@ export function ProjectFilterBar({
 
   return (
     <div className="filter-bar list-filters">
-      <input
-        type="search"
-        className="search-input"
-        aria-label="Search projects"
-        placeholder="Search projects…"
+      <ProjectSearchInput
         value={filter.search ?? ""}
-        onChange={(e) => onFilterChange({ ...filter, search: e.target.value || undefined })}
+        onChange={(search) => onFilterChange({ ...filter, search: search || undefined })}
       />
       <div className="filter-row">
         <label className="list-filter-field">

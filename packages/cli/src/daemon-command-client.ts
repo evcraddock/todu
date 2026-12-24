@@ -1,5 +1,5 @@
 import path from "node:path";
-import { resolveDataDir } from "@todu/core";
+import { formatDaemonProtocolMismatch, resolveDataDir } from "@todu/core";
 import type { Command } from "commander";
 import { getConfigPath, loadConfig } from "./config.js";
 import type { DaemonTransportResult } from "./daemon-transport.js";
@@ -32,6 +32,10 @@ export function formatDaemonCommandError(error: {
 }): string {
   if (error.code === "DAEMON_UNAVAILABLE") {
     return `Error: local daemon is required but unavailable (${error.message}). Start the daemon and retry.`;
+  }
+
+  if (error.code === "PROTOCOL_MISMATCH") {
+    return `Error: ${formatDaemonProtocolMismatch("Todu CLI", error.details)}`;
   }
 
   if (error.code === "JOIN_FAILED") {

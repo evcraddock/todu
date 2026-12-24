@@ -1,4 +1,5 @@
 import type { Socket } from "node:net";
+import { DAEMON_PROTOCOL_VERSION, LEGACY_DAEMON_PROTOCOL_VERSION } from "@todu/core";
 import {
   createDaemonLogger,
   type DaemonLogger,
@@ -17,7 +18,7 @@ import {
   parseProtocolRequestJson,
 } from "./protocol.js";
 
-export const DAEMON_PROTOCOL_VERSION = "1";
+export { DAEMON_PROTOCOL_VERSION };
 export const DEFAULT_DAEMON_VERSION = "dev";
 export const DEFAULT_DAEMON_REQUEST_TIMEOUT_MS = 30_000;
 export const DAEMON_BASE_METHODS = [
@@ -54,6 +55,18 @@ export const CORE_DAEMON_NAMESPACE_METHODS = {
     "status",
     "prepareWorkflowIntent",
     "confirmWorkflowIntent",
+  ],
+  planning: [
+    "getWeekPlan",
+    "saveWeekPlan",
+    "getWeekReview",
+    "saveWeekReview",
+    "getWeekEvidence",
+    "getQuarter",
+    "saveQuarter",
+    "getQuarterReview",
+    "saveQuarterReview",
+    "getQuarterEvidence",
   ],
   note: ["create", "list", "update", "delete"],
   recurring: [
@@ -182,6 +195,7 @@ export interface DaemonRpcContext {
 
 interface DaemonConnection {
   socket: Socket;
+  protocolVersion?: string;
   subscriptions: Set<DaemonCapabilityEvent>;
   closed: boolean;
 }
@@ -259,7 +273,17 @@ export function createDaemonRpcRouter(options: CreateDaemonRpcRouterOptions = {}
 
     let response: DaemonRpcResponse;
 
-    if (!handler) {
+    if (
+      connection?.protocolVersion === LEGACY_DAEMON_PROTOCOL_VERSION &&
+      request.method.startsWith("planning.")
+    ) {
+      response = createProtocolErrorFrame(
+        request.id,
+        createProtocolError("UNSUPPORTED_CAPABILITY", "Planning requires daemon protocol 2", {
+          capability: request.method,
+        }),
+      );
+    } else if (!handler) {
       const parsedMethod = parseMethod(request.method);
       if (parsedMethod && isReservedDaemonNamespace(parsedMethod.namespace)) {
         const hasNamespaceHandlers =
@@ -612,7 +636,7 @@ function listNamespaceMethods(namespaceMethods: Record<string, readonly string[]
 function createDefaultNamespaceHandlers(): DaemonRpcNamespaceHandlers {
   return {
     daemon: {
-      hello: (request, context) => handleDaemonHello(request, context),
+      hello: (request, context, connection) => handleDaemonHello(request, context, connection),
       ping: (request) => handleDaemonPing(request),
       status: (request, context) => handleDaemonStatus(request, context),
     },
@@ -745,6 +769,7 @@ function isReservedDaemonNamespace(value: string): value is ReservedDaemonNamesp
 function handleDaemonHello(
   request: ProtocolRequestFrame,
   context: DaemonRpcContext,
+  connection?: DaemonConnection,
 ): ProtocolSuccessFrame<DaemonHelloResult> | ProtocolErrorFrame {
   const protocolVersion = request.params.protocolVersion;
 
@@ -757,7 +782,10 @@ function handleDaemonHello(
     );
   }
 
-  if (protocolVersion !== DAEMON_PROTOCOL_VERSION) {
+  if (
+    protocolVersion !== DAEMON_PROTOCOL_VERSION &&
+    protocolVersion !== LEGACY_DAEMON_PROTOCOL_VERSION
+  ) {
     return createProtocolErrorFrame(
       request.id,
       createProtocolError("PROTOCOL_MISMATCH", "Protocol version mismatch", {
@@ -767,12 +795,17 @@ function handleDaemonHello(
     );
   }
 
+  if (connection) connection.protocolVersion = protocolVersion;
+  const methods = DAEMON_CAPABILITY_METHODS.filter(
+    (method) =>
+      protocolVersion !== LEGACY_DAEMON_PROTOCOL_VERSION || !method.startsWith("planning."),
+  );
   return createProtocolSuccessFrame(request.id, {
-    protocolVersion: DAEMON_PROTOCOL_VERSION,
+    protocolVersion,
     daemonVersion: context.daemonVersion,
     role: context.role,
     capabilities: {
-      methods: DAEMON_CAPABILITY_METHODS.slice(),
+      methods,
       events: [...DAEMON_CAPABILITY_EVENTS],
     },
     catalog: {

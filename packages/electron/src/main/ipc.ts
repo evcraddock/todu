@@ -1,8 +1,11 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { err, ok, type Result, type ToduError } from "@todu/core";
-import { ipcMain } from "electron";
+import { app, ipcMain } from "electron";
 import type { DaemonConnectionManager } from "./daemon-connection-manager.js";
 import { formatDaemonInvocationError, mapDaemonErrorToToduError } from "./daemon-error-mapping.js";
 import { configureListener, getListenerSettings } from "./listener-settings.js";
+import { openPlanningWorkspace } from "./planning-workspace.js";
 
 interface RegisterIpcHandlersOptions {
   daemon: Pick<DaemonConnectionManager, "request">;
@@ -21,6 +24,18 @@ export { mapDaemonErrorToToduError };
  */
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
   const handlers = createDaemonIpcHandlers(options);
+  const workspace = openPlanningWorkspace(options.storagePath);
+  ipcMain.on("todu:planning:read-workspace", (event, key: string) => {
+    event.returnValue = workspace.read(key);
+  });
+  ipcMain.on("todu:planning:write-workspace", (event, key: string, value: unknown) => {
+    try {
+      workspace.write(key, value);
+      event.returnValue = true;
+    } catch {
+      event.returnValue = false;
+    }
+  });
 
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, handler);
@@ -37,6 +52,31 @@ export function createDaemonIpcHandlers(
     invokeDaemonRaw<T>(options.daemon, method, params);
 
   return {
+    "todu:planning:get-week-plan": (_event, period) =>
+      invokeResult("planning.getWeekPlan", { period }),
+    "todu:planning:save-week-plan": (_event, period, input) =>
+      invokeResult("planning.saveWeekPlan", { period, input }),
+    "todu:planning:get-week-review": (_event, period) =>
+      invokeResult("planning.getWeekReview", { period }),
+    "todu:planning:preview-plan": async () => {
+      if (app.isPackaged || !process.env.ELECTRON_RENDERER_URL) return null;
+      try {
+        return JSON.parse(
+          await readFile(join(options.storagePath, "weekly-review-preview.json"), "utf8"),
+        );
+      } catch {
+        return null;
+      }
+    },
+    "todu:planning:get-quarter-review": (_event, period) =>
+      invokeResult("planning.getQuarterReview", { period }),
+    "todu:planning:save-quarter-review": (_event, period, input) =>
+      invokeResult("planning.saveQuarterReview", { period, input }),
+    "todu:planning:get-quarter": (_event, period) =>
+      invokeResult("planning.getQuarter", { period }),
+    "todu:planning:save-quarter": (_event, period, input) =>
+      invokeResult("planning.saveQuarter", { period, input }),
+
     // ── Actor ─────────────────────────────────────────────────────────────
     "todu:actor:list": () => invokeResult("actor.list"),
     "todu:actor:create": (_event, input) => invokeResult("actor.create", { input }),

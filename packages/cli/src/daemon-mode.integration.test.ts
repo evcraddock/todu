@@ -50,7 +50,7 @@ describe("daemon-mode CLI integration error behavior", { timeout: 45000 }, () =>
     const daemon = await startMockDaemon(socketPath, (req) => {
       if (req.method === "daemon.hello") {
         req.sendResult({
-          protocolVersion: "1",
+          protocolVersion: "2",
           daemonVersion: "test",
           role: "node",
           capabilities: {},
@@ -77,20 +77,16 @@ describe("daemon-mode CLI integration error behavior", { timeout: 45000 }, () =>
     const tmpDir = mkTmpDir(tmpDirs);
     const socketPath = path.join(tmpDir, "mock-protocol.sock");
 
+    let unexpectedMethod: string | undefined;
     const daemon = await startMockDaemon(socketPath, (req) => {
       if (req.method === "daemon.hello") {
-        req.sendResult({
-          protocolVersion: "1",
-          daemonVersion: "test",
-          role: "node",
-          capabilities: {},
+        req.sendError("PROTOCOL_MISMATCH", "Protocol version mismatch", {
+          expected: "1",
+          received: "2",
         });
         return;
       }
-
-      if (req.method === "sync.status") {
-        req.sendError("PROTOCOL_MISMATCH", "Unsupported protocol version: 1");
-      }
+      unexpectedMethod = req.method;
     });
 
     try {
@@ -101,7 +97,10 @@ describe("daemon-mode CLI integration error behavior", { timeout: 45000 }, () =>
       });
 
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("Unsupported protocol version: 1");
+      expect(result.stderr).toContain(
+        "Todu CLI needs a newer Todu daemon (daemon protocol 1, client protocol 2)",
+      );
+      expect(unexpectedMethod).toBeUndefined();
     } finally {
       await daemon.close();
     }

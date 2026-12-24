@@ -433,7 +433,8 @@ export interface UpdateTaskInput {
   /** @deprecated Compatibility field kept during actor-model rollout. */
   assignees?: string[];
   dueDate?: string;
-  scheduledDate?: string;
+  /** Pass null to clear the task’s schedule without changing its due date. */
+  scheduledDate?: string | null;
   externalId?: string;
   sourceUrl?: string;
   updatedAt?: string;

@@ -28,6 +28,7 @@ import { createLabelNamespace } from "./labels.js";
 import { createListenerPublication } from "./listener-publication.js";
 import { createNoteNamespaces } from "./notes.js";
 import { createRosterPeerConnections, type PeerReloadReport } from "./peer-connections.js";
+import { createPlanningNamespace } from "./planning.js";
 import { createProjectNamespace } from "./projects.js";
 import { createRecurringNamespace } from "./recurring.js";
 import {
@@ -695,6 +696,12 @@ export async function createTodu(
       : null;
   const todu: ToduWithInternalTools = {
     ...stubs,
+    planning: createPlanningNamespace(
+      storage.catalog,
+      () => storage.repo.flush([storage.catalog.documentId]),
+      storage.repo,
+      () => todu,
+    ),
     __internal: {
       enrollment: {
         registerDevice: (device) =>

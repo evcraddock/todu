@@ -1,6 +1,6 @@
 {
   "name": "@todu/herdr-todu",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Herdr Desktop task panel for Todu",
   "files": ["dist/*.js", "mod/main.js", "mod/context.js", "mod/runtime.js", "mod/mod.json"],
   "engines": { "node": ">=24" },
@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.json && chmod +x dist/index.js"
   },
   "dependencies": {
-    "@todu/cli": "0.25.2",
-    "@todu/core": "^0.28.0"
+    "@todu/cli": "0.25.3",
+    "@todu/core": "^0.29.0"
   }
 }

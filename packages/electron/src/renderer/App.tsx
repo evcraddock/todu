@@ -9,7 +9,9 @@ import { ToastContainer } from "./components/ToastContainer.js";
 import { useAgentPane } from "./hooks/useAgentPane.js";
 import { useSidebar } from "./hooks/useSidebar.js";
 import { type ThemePreference, useTheme } from "./hooks/useTheme.js";
+import { readSelectedQuarter } from "./lib/quarter-workspace.js";
 import { queryClient, setupChangeListener } from "./lib/query-client.js";
+import type { ReviewTaskScope } from "./types/window.js";
 import { AssigneesView } from "./views/AssigneesView.js";
 import { HabitsView } from "./views/HabitsView.js";
 import { HomeView } from "./views/HomeView.js";
@@ -17,12 +19,15 @@ import { JournalView } from "./views/JournalView.js";
 import { LabelsView } from "./views/LabelsView.js";
 import { ProjectsView } from "./views/ProjectsView.js";
 import { RecurringView } from "./views/RecurringView.js";
+import { ReviewView } from "./views/ReviewView.js";
 import { SettingsView } from "./views/SettingsView.js";
 import { TasksView } from "./views/TasksView.js";
 
 function ViewRouter({
   activeView,
   onNavigateToEntity,
+  reviewTaskScope,
+  onBackToPlan,
   triggerCreateTask,
   agentTaskFilter,
   agentProjectFilter,
@@ -43,6 +48,8 @@ function ViewRouter({
 }: {
   activeView: string;
   onNavigateToEntity: (entityType: string, entityId: string, source?: string) => void;
+  reviewTaskScope: ReviewTaskScope | null;
+  onBackToPlan: () => void;
   triggerCreateTask: number;
   agentTaskFilter: TaskFilter | null;
   agentProjectFilter: ProjectFilter | null;
@@ -80,6 +87,14 @@ function ViewRouter({
           onNavigateHome={onNavigateHome}
         />
       );
+    case "review-tasks":
+      return reviewTaskScope ? (
+        <TasksView
+          key={reviewTaskScope.projectId}
+          reviewTaskScope={reviewTaskScope}
+          onBackToPlan={onBackToPlan}
+        />
+      ) : null;
     case "tasks":
       return (
         <TasksView
@@ -103,6 +118,8 @@ function ViewRouter({
       );
     case "recurring":
       return <RecurringView externalFilter={agentRecurringFilter} />;
+    case "review":
+      return <ReviewView key="review" />;
     case "journal":
       return <JournalView />;
     case "assignees":
@@ -117,7 +134,11 @@ function ViewRouter({
 }
 
 export function App(): ReactNode {
-  const [activeView, setActiveView] = useState("home");
+  const [activeView, setActiveView] = useState(() => (readSelectedQuarter() ? "plan" : "home"));
+  const [hasOpenedPlan, setHasOpenedPlan] = useState(() => Boolean(readSelectedQuarter()));
+  const [goalStepActive, setGoalStepActive] = useState(false);
+  const [reviewTaskScope, setReviewTaskScope] = useState<ReviewTaskScope | null>(null);
+  const selectedView = activeView;
   const [triggerCreateTask, setTriggerCreateTask] = useState(0);
   const [agentTaskFilter, setAgentTaskFilter] = useState<TaskFilter | null>(null);
   const [agentProjectFilter, setAgentProjectFilter] = useState<ProjectFilter | null>(null);
@@ -132,6 +153,9 @@ export function App(): ReactNode {
   const theme = useTheme();
   const sidebar = useSidebar();
   const agentPane = useAgentPane();
+  const [planningAssistantTarget, setPlanningAssistantTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
 
   useEffect(() => {
     const cleanup = setupChangeListener();
@@ -235,8 +259,11 @@ export function App(): ReactNode {
     <QueryClientProvider client={queryClient}>
       <div className="app-layout">
         <Sidebar
-          activeView={activeView}
-          onNavigate={setActiveView}
+          activeView={selectedView === "review-tasks" ? "tasks" : selectedView}
+          onNavigate={(view) => {
+            if (view === "plan") setHasOpenedPlan(true);
+            setActiveView(view);
+          }}
           mode={sidebar.mode}
           cssWidth={sidebar.cssWidth}
           onToggleCollapse={sidebar.toggleCollapse}
@@ -245,27 +272,47 @@ export function App(): ReactNode {
           onToggleAgentPane={agentPane.toggle}
         />
         <main className="content-area">
-          <ViewRouter
-            activeView={activeView}
-            onNavigateToEntity={handleNavigateToEntity}
-            triggerCreateTask={triggerCreateTask}
-            agentTaskFilter={agentTaskFilter}
-            agentProjectFilter={agentProjectFilter}
-            agentHabitFilter={agentHabitFilter}
-            agentRecurringFilter={agentRecurringFilter}
-            focusTaskId={focusTaskId}
-            onFocusTaskConsumed={() => setFocusTaskId(null)}
-            focusProjectId={focusProjectId}
-            onFocusProjectConsumed={() => setFocusProjectId(null)}
-            focusHabitId={focusHabitId}
-            onFocusHabitConsumed={() => setFocusHabitId(null)}
-            habitFromHome={habitFromHome}
-            projectFromHome={projectFromHome}
-            taskFromHome={taskFromHome}
-            onNavigateHome={() => setActiveView("home")}
-            themePreference={theme.preference}
-            onThemeChange={theme.setPreference}
-          />
+          {hasOpenedPlan && (
+            <div hidden={selectedView !== "plan"}>
+              <ReviewView
+                mode="Plan"
+                planningAssistantTarget={planningAssistantTarget}
+                onGoalStepChange={setGoalStepActive}
+                onShowPlanningAssistant={selectedView === "plan" ? agentPane.show : undefined}
+                onHideWeeklyPlanAgent={selectedView === "plan" ? agentPane.hide : undefined}
+                onOpenProject={(id) => handleNavigateToEntity("project", id)}
+                onViewTasks={(scope) => {
+                  setReviewTaskScope(scope);
+                  setActiveView("review-tasks");
+                }}
+              />
+            </div>
+          )}
+          {selectedView !== "plan" && (
+            <ViewRouter
+              activeView={selectedView}
+              onNavigateToEntity={handleNavigateToEntity}
+              reviewTaskScope={reviewTaskScope}
+              onBackToPlan={() => setActiveView("plan")}
+              triggerCreateTask={triggerCreateTask}
+              agentTaskFilter={agentTaskFilter}
+              agentProjectFilter={agentProjectFilter}
+              agentHabitFilter={agentHabitFilter}
+              agentRecurringFilter={agentRecurringFilter}
+              focusTaskId={focusTaskId}
+              onFocusTaskConsumed={() => setFocusTaskId(null)}
+              focusProjectId={focusProjectId}
+              onFocusProjectConsumed={() => setFocusProjectId(null)}
+              focusHabitId={focusHabitId}
+              onFocusHabitConsumed={() => setFocusHabitId(null)}
+              habitFromHome={habitFromHome}
+              projectFromHome={projectFromHome}
+              taskFromHome={taskFromHome}
+              onNavigateHome={() => setActiveView("home")}
+              themePreference={theme.preference}
+              onThemeChange={theme.setPreference}
+            />
+          )}
         </main>
         <AgentPane
           visible={agentPane.visible}
@@ -273,6 +320,8 @@ export function App(): ReactNode {
           isDragging={agentPane.isDragging}
           onDragStart={agentPane.onDragStart}
           onClose={agentPane.hide}
+          planning={selectedView === "plan" && goalStepActive}
+          onPlanningTarget={setPlanningAssistantTarget}
         />
       </div>
       <StatusBar />

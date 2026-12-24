@@ -1,6 +1,6 @@
 {
   "name": "@todu/tui",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "TUI for todu task management — keyboard-first task workflows in the terminal",
   "type": "module",
   "bin": {
@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.104.5",
-    "@todu/core": "*",
+    "@todu/core": "^0.29.0",
     "ink": "^8.0.0",
     "react": "^19.3.1",
     "react-devtools-core": "^8.0.0",

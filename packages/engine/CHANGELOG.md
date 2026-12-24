@@ -1,5 +1,16 @@
 # @todu/engine
 
+## 0.25.0
+
+### Minor Changes
+
+- Release weekly and quarterly planning through the standalone daemon. Wait for the local catalog before serving data requests during startup.
+
+### Patch Changes
+
+- Updated dependencies
+  - @todu/core@0.29.0
+
 ## 0.24.6
 
 ### Patch Changes

@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as asar from "@electron/asar";
+import { DAEMON_PROTOCOL_VERSION } from "@todu/core";
 
 export function createValidationEnv({ fixtureDir, parentEnv = process.env }) {
   const env = Object.fromEntries(
@@ -131,8 +132,8 @@ function runExecutable({ executablePath, args, env }) {
 export async function waitForCatalog({ request, timeoutMs = 10000 }) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const hello = await request("daemon.hello", { protocolVersion: "1" });
-    assert.equal(hello.protocolVersion, "1");
+    const hello = await request("daemon.hello", { protocolVersion: DAEMON_PROTOCOL_VERSION });
+    assert.equal(hello.protocolVersion, DAEMON_PROTOCOL_VERSION);
     if (hello.catalog.id) return hello;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

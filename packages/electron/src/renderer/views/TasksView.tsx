@@ -1,5 +1,6 @@
 import type { TaskFilter } from "@todu/core/browser";
 import { type ReactNode, useEffect, useState } from "react";
+import type { ReviewTaskScope } from "../types/window.js";
 import { CreateTaskDialog } from "./CreateTaskDialog.js";
 import { TaskDetail } from "./TaskDetail.js";
 import { TaskList } from "./TaskList.js";
@@ -12,6 +13,8 @@ import { TaskList } from "./TaskList.js";
 export function TasksView({
   triggerCreateTask = 0,
   externalFilter,
+  reviewTaskScope,
+  onBackToPlan,
   focusTaskId,
   onFocusConsumed,
   returnToHome,
@@ -19,6 +22,8 @@ export function TasksView({
 }: {
   triggerCreateTask?: number;
   externalFilter?: TaskFilter | null;
+  reviewTaskScope?: ReviewTaskScope;
+  onBackToPlan?: () => void;
   focusTaskId?: string | null;
   onFocusConsumed?: () => void;
   returnToHome?: boolean;
@@ -67,6 +72,8 @@ export function TasksView({
         }}
         onCreateTask={() => setShowCreateDialog(true)}
         externalFilter={externalFilter}
+        reviewTaskScope={reviewTaskScope}
+        onBackToPlan={onBackToPlan}
       />
       {showCreateDialog && <CreateTaskDialog onClose={() => setShowCreateDialog(false)} />}
     </>

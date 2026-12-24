@@ -2,6 +2,8 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import {
+  DAEMON_PROTOCOL_VERSION,
+  formatDaemonProtocolMismatch,
   normalizeConfigPaths,
   resolveConfigPath,
   resolveDataDir,
@@ -9,7 +11,7 @@ import {
 } from "@todu/core";
 import { parse } from "yaml";
 
-export const DAEMON_PROTOCOL_VERSION = "1";
+export { DAEMON_PROTOCOL_VERSION };
 export const DEFAULT_TUI_DAEMON_CONNECT_TIMEOUT_MS = 2_000;
 export const DEFAULT_TUI_DAEMON_REQUEST_TIMEOUT_MS = 10_000;
 export const DEFAULT_TUI_RECONNECT_BACKOFF_MS = [250, 500, 1_000, 2_000] as const;
@@ -312,7 +314,12 @@ class TuiDaemonConnection implements DaemonConnection {
     );
 
     if (!helloResult.ok) {
-      this.closeConnection(active, { reason: helloResult.error, shouldReconnect: true });
+      const { error } = helloResult;
+      const reason =
+        error.code === "PROTOCOL_MISMATCH"
+          ? { ...error, message: formatDaemonProtocolMismatch("Todu TUI", error.details) }
+          : error;
+      this.closeConnection(active, { reason, shouldReconnect: true });
       return;
     }
 
@@ -513,6 +520,9 @@ class TuiDaemonConnection implements DaemonConnection {
   ): Promise<DaemonConnectionResult<T>> {
     const connection = this.activeConnection;
     if (!this.running || !connection || connection.closed) {
+      if (this.snapshot.error?.code === "PROTOCOL_MISMATCH") {
+        return Promise.resolve({ ok: false, error: this.snapshot.error });
+      }
       return Promise.resolve({
         ok: false,
         error: {

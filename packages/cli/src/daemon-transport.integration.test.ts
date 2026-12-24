@@ -47,7 +47,7 @@ describe("daemon transport client", () => {
               `${JSON.stringify({
                 id: frame.id,
                 result: {
-                  protocolVersion: "1",
+                  protocolVersion: "2",
                   daemonVersion: "test",
                   role: "node",
                   capabilities: { methods: [], events: [] },
@@ -122,7 +122,7 @@ describe("daemon transport client", () => {
               `${JSON.stringify({
                 id: frame.id,
                 result: {
-                  protocolVersion: "1",
+                  protocolVersion: "2",
                   daemonVersion: "test",
                   role: "node",
                   capabilities: { methods: [], events: [] },
@@ -181,7 +181,7 @@ describe("daemon transport client", () => {
               `${JSON.stringify({
                 id: frame.id,
                 result: {
-                  protocolVersion: "1",
+                  protocolVersion: "2",
                   daemonVersion: "test",
                   role: "node",
                   capabilities: { methods: [], events: [] },

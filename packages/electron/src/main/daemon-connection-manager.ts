@@ -1,7 +1,8 @@
 import net, { type Socket } from "node:net";
 import path from "node:path";
+import { DAEMON_PROTOCOL_VERSION } from "@todu/core";
 
-export const DAEMON_PROTOCOL_VERSION = "1";
+export { DAEMON_PROTOCOL_VERSION };
 export const DEFAULT_ELECTRON_DAEMON_CONNECT_TIMEOUT_MS = 2_000;
 export const DEFAULT_ELECTRON_DAEMON_REQUEST_TIMEOUT_MS = 10_000;
 
@@ -394,6 +395,7 @@ class ElectronDaemonConnectionManager implements DaemonConnectionManager {
           message: getErrorMessage(error),
           details: {
             reason: "Daemon connection lifecycle hook failed",
+            ...(isRecord(error) && isRecord(error.details) ? error.details : {}),
           },
         },
       };

@@ -98,7 +98,7 @@ describe("local operator cancellation RPC", () => {
 
   it("advertises the local-only methods and cancels only workflow, including a completed task", async () => {
     const hello = await call<{ capabilities: { methods: string[] } }>("daemon.hello", {
-      protocolVersion: "1",
+      protocolVersion: "2",
     });
     expect(hello.capabilities.methods).toContain("integration.prepareWorkflowIntent");
     const original = await call<TaskWithDetail>("task.get", { id: task.id });

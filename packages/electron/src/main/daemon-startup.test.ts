@@ -35,21 +35,23 @@ describe("ensureDaemonReady", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("surfaces protocol mismatch immediately with actionable guidance", async () => {
+  it("tells desktop protocol 2 users to update a running protocol 1 daemon", async () => {
     const request = vi.fn().mockResolvedValue({
       ok: false,
       error: {
         code: "PROTOCOL_MISMATCH",
-        message: "daemon protocol 2 does not match client protocol 1",
+        message: "Protocol version mismatch",
+        details: { expected: "1", received: "2" },
       },
     });
     const waitForConnection = vi.fn().mockResolvedValue({ ok: true, value: undefined });
     await expect(
-      ensureDaemonReady({ request, waitForConnection }, { protocolVersion: "1" }),
+      ensureDaemonReady({ request, waitForConnection }, { protocolVersion: "2" }),
     ).rejects.toThrow(
-      "Local daemon is incompatible (PROTOCOL_MISMATCH: daemon protocol 2 does not match client protocol 1). Use desktop and daemon releases with compatible protocol versions.",
+      "Todu Desktop needs a newer Todu daemon (daemon protocol 1, client protocol 2). Update the standalone daemon and restart its service.",
     );
     expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("daemon.hello", { protocolVersion: "2" });
   });
 
   it("preserves protocol mismatch detected in connection lifecycle hooks", async () => {

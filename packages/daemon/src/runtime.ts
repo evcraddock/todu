@@ -191,6 +191,7 @@ export function createDaemonRuntime(config: DaemonRuntimeConfig = {}): DaemonRun
   };
 
   let todu: Todu | null = null;
+  let openingDataset: Promise<Todu | null> | null = null;
   let startPromise: Promise<DaemonRuntimeStatus> | null = null;
   let stopPromise: Promise<void> | null = null;
   let shutdownFailure: { error: unknown } | null = null;
@@ -442,7 +443,11 @@ export function createDaemonRuntime(config: DaemonRuntimeConfig = {}): DaemonRun
   const defaultNamespaceHandlers = mergeNamespaceHandlerSets(
     mergeNamespaceHandlerSets(
       mergeNamespaceHandlerSets(
-        createCoreNamespaceHandlers({ getTodu: () => todu }),
+        createCoreNamespaceHandlers({
+          // The transport opens before the catalog. Only dataset-backed RPCs wait;
+          // daemon status and pending enrollment still work without an active dataset.
+          getTodu: () => todu ?? openingDataset,
+        }),
         createJoinSyncNamespaceHandlers(),
       ),
       enrollment.handlers,
@@ -892,12 +897,15 @@ export function createDaemonRuntime(config: DaemonRuntimeConfig = {}): DaemonRun
 
     try {
       rpcRouter.start();
-      const endpoint = await transport.start();
-
-      const pendingSetup = await enrollment.startPending();
-      const startedTodu = pendingSetup ? null : await createHostOwnedTodu();
+      const transportReady = transport.start();
+      openingDataset = transportReady.then(async () => {
+        const pendingSetup = await enrollment.startPending();
+        return pendingSetup ? null : createHostOwnedTodu();
+      });
+      const [endpoint, startedTodu] = await Promise.all([transportReady, openingDataset]);
 
       todu = startedTodu;
+      openingDataset = null;
       runtimeStatus.state = "running";
       runtimeStatus.startedAt = new Date().toISOString();
       runtimeStatus.catalogId = startedTodu?.sync.getCatalogId();
@@ -919,6 +927,7 @@ export function createDaemonRuntime(config: DaemonRuntimeConfig = {}): DaemonRun
 
       return cloneStatus();
     } catch (error) {
+      openingDataset = null;
       try {
         await stopActiveWorkers();
       } catch (cleanupError) {

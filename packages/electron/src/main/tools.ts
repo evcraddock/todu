@@ -1,9 +1,8 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { Static, TSchema } from "@earendil-works/pi-ai";
-import { Type } from "@earendil-works/pi-ai";
 import type { HabitId, ProjectId, RecurringId, Result, TaskId, ToduError } from "@todu/core";
 import type { Todu } from "@todu/engine";
 import type { BrowserWindow } from "electron";
+import { type Static, type TSchema, Type } from "typebox";
 
 // ============================================================================
 // Helpers

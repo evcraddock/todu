@@ -117,7 +117,7 @@ export async function runInstalledSyncInitializationProbe({ directory, connect }
     const socketPath = runtime.config().socketPath;
     assert.ok(path.relative(directory, socketPath) && !path.relative(directory, socketPath).startsWith(".."), "Packed operator socket must stay inside disposable storage");
     client = await connect(socketPath);
-    const hello = await client.request("daemon.hello", { protocolVersion: "1" });
+    const hello = await client.request("daemon.hello", { protocolVersion: "2" });
     assert.ok(hello.capabilities.methods.includes("integration.prepareWorkflowIntent"));
     assert.ok(hello.capabilities.methods.includes("integration.confirmWorkflowIntent"));
     const baseline = await client.request("task.get", { id: local.id });

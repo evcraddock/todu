@@ -16,6 +16,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "recurring", label: "Recurring Tasks", icon: "recurring" },
   { id: "journal", label: "Journal", icon: "journal" },
   { id: "assignees", label: "Assignees", icon: "assignees" },
+  { id: "plan", label: "Plan", icon: "calendar" },
 ];
 
 interface SidebarProps {

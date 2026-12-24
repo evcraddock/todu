@@ -7,6 +7,33 @@ import { contextBridge, ipcRenderer } from "electron";
  * Each method maps 1:1 to an IPC channel registered in main/ipc.ts.
  */
 const api = {
+  planning: {
+    getWeekPlan: (period: string) => ipcRenderer.invoke("todu:planning:get-week-plan", period),
+    saveWeekPlan: (period: string, input: unknown) =>
+      ipcRenderer.invoke("todu:planning:save-week-plan", period, input),
+    getWeekReview: (period: string) => ipcRenderer.invoke("todu:planning:get-week-review", period),
+    generateWeekReview: (period: string, categories: unknown) =>
+      ipcRenderer.invoke("todu:planning:generate-week-review", period, categories),
+
+    readWorkspace: (key: string) => ipcRenderer.sendSync("todu:planning:read-workspace", key),
+    writeWorkspace: (key: string, value: unknown) =>
+      ipcRenderer.sendSync("todu:planning:write-workspace", key, value),
+    goalChat: (input: unknown, requestId: string) =>
+      ipcRenderer.invoke("todu:planning:goal-chat", input, requestId),
+    abortGoalChat: (requestId: string) =>
+      ipcRenderer.invoke("todu:planning:abort-goal-chat", requestId),
+    generateQuarterReview: (period: string) =>
+      ipcRenderer.invoke("todu:planning:generate-quarter-review", period),
+    previewPlan: () => ipcRenderer.invoke("todu:planning:preview-plan"),
+    getQuarterReview: (period: string) =>
+      ipcRenderer.invoke("todu:planning:get-quarter-review", period),
+    saveQuarterReview: (period: string, input: unknown) =>
+      ipcRenderer.invoke("todu:planning:save-quarter-review", period, input),
+    getQuarter: (period: string) => ipcRenderer.invoke("todu:planning:get-quarter", period),
+    saveQuarter: (period: string, input: unknown) =>
+      ipcRenderer.invoke("todu:planning:save-quarter", period, input),
+  },
+
   // ── Actor ──────────────────────────────────────────────────────────
   actor: {
     list: () => ipcRenderer.invoke("todu:actor:list"),
@@ -98,6 +125,14 @@ const api = {
     send: (message: string) => ipcRenderer.invoke("todu:agent:send", message),
     abort: () => ipcRenderer.invoke("todu:agent:abort"),
     clear: () => ipcRenderer.invoke("todu:agent:clear"),
+    modelLabel: () => ipcRenderer.invoke("todu:agent:model-label"),
+    onModelChanged: (callback: (label: string | null) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, label: string | null) => callback(label);
+      ipcRenderer.on("todu:agent:model-changed", handler);
+      return () => {
+        ipcRenderer.removeListener("todu:agent:model-changed", handler);
+      };
+    },
     setModel: (provider: string, modelId: string) =>
       ipcRenderer.invoke("todu:agent:set-model", provider, modelId),
     focusEntity: (entityType: string, entityId: string) =>

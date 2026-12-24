@@ -2,6 +2,7 @@ import type { Device } from "@todu/core/browser";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { DirectSyncRequests, DirectSyncSetup } from "../components/DirectSyncSetup.js";
 import { Icon } from "../components/Icon.js";
+import { LifeCategorySettings } from "../components/LifeCategorySettings.js";
 import { ProviderConnectionDialog } from "../components/ProviderConnectionDialog.js";
 import { TabBar } from "../components/TabBar.js";
 import type { ThemePreference } from "../hooks/useTheme.js";
@@ -647,6 +648,7 @@ export function SettingsView({
       <TabBar
         tabs={[
           { id: "general", label: "General" },
+          { id: "planning", label: "Planning" },
           { id: "ai", label: "AI" },
           { id: "sync", label: "Sync" },
           { id: "status", label: "Status" },
@@ -657,6 +659,11 @@ export function SettingsView({
           setSaveMessage(null);
         }}
       />
+      {activeTab === "planning" && (
+        <div className="settings-content">
+          <LifeCategorySettings />
+        </div>
+      )}
       <div className="settings-content" hidden={activeTab !== "general"}>
         {/* ── Appearance ──────────────────────────────────────────────── */}
         <div className="settings-section">

@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DAEMON_PROTOCOL_VERSION } from "@todu/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -109,7 +110,19 @@ describe("desktop release metadata", () => {
   });
 
   it("selects the matching architecture CLI instead of the build host binary", () => {
-    expect(config.extraResources).toBeUndefined();
+    expect(config.extraResources).toEqual([
+      {
+        from: "assistant-worker",
+        to: "assistant-worker",
+        filter: expect.arrayContaining([
+          "package.json",
+          "worker.mjs",
+          "quarterly-review-prompt.mjs",
+          "prompts/*.md",
+          "node_modules/**/*",
+        ]),
+      },
+    ]);
     expect(config.linux.extraResources[0].from).toMatch(
       /^\.\.\/\.\.\/dist\/cli\/todu-cli-linux-\$\{arch\}$/,
     );
@@ -194,60 +207,23 @@ describe("desktop release metadata", () => {
 });
 
 describe("Apple Silicon-only macOS support", () => {
-  it("uses explicit native Linux and Apple Silicon desktop runners without losing validation", () => {
-    expect([
-      ...ci.jobs.desktop.strategy.matrix.include,
-      ...ci.jobs.desktop_mac.strategy.matrix.include,
-    ]).toEqual([
-      { os: "ubuntu-latest", platform: "linux", arch: "x64" },
-      { os: "macos-15", platform: "mac", arch: "arm64" },
-    ]);
-    for (const job of [ci.jobs.desktop, ci.jobs.desktop_mac]) {
-      expect(job.needs).toBe("check");
-      expect(job.if).toBe("needs.check.outputs.scope == 'full'");
+  it("keeps desktop packaging out of CI", () => {
+    expect(Object.keys(ci.jobs)).toEqual(["check"]);
+    expect(ci.jobs.check["runs-on"]).toBe("ubuntu-latest");
+  });
+
+  it("keeps integration suites out of pull request and release workflows", () => {
+    const unitStep = ci.jobs.check.steps.find(
+      (step: { name?: string }) => step.name === "Unit tests",
+    );
+    expect(unitStep?.run).toMatch(/^\s*make test\s*$/m);
+    for (const file of readdirSync(path.join(rootDir, ".github/workflows"))) {
+      if (!/\.ya?ml$/.test(file)) continue;
+      const source = readFileSync(path.join(rootDir, ".github/workflows", file), "utf8");
+      expect(source, file).not.toMatch(
+        /\bmake test-(?:all|integration|sync-server-integration)\b|\bnpm run test:(?:all|integration|sync-server-integration)\b|\.integration\.test\./,
+      );
     }
-    expect(ci.jobs.desktop_mac.steps).toEqual(ci.jobs.desktop.steps);
-    const steps = ci.jobs.desktop.steps as Array<{
-      name: string;
-      run?: string;
-      env?: Record<string, string>;
-    }>;
-    const guard = steps.find((step) => step.name === "Verify native desktop architecture");
-    expect(guard?.env?.EXPECTED_ARCH).toMatch(/^\$\{\{ matrix\.arch \}\}$/);
-    expect(guard?.run).toContain("process.arch");
-    const build = steps.find((step) => step.name === "Build and validate native desktop package");
-    expect(build?.run).toMatch(
-      /dist:\$\{\{ matrix\.platform \}\}:dir -- --\$\{\{ matrix\.arch \}\}/,
-    );
-    expect(build?.run).toMatch(/validate:daemon-bundle:\$\{\{ matrix\.platform \}\}/);
-    for (const name of [
-      "Device enrollment integration tests",
-      "Sync provider checkpoint and field-group integration tests",
-      "Unix socket ownership and path boundary tests",
-      "LAN sync listener selection, publication, and native direct setup tests",
-    ])
-      expect(steps.some((step) => step.name === name)).toBe(true);
-    const listenerTests = steps.find(
-      (step) =>
-        step.name === "LAN sync listener selection, publication, and native direct setup tests",
-    );
-    for (const suite of [
-      "packages/core/src/sync-listener-enable.test.ts",
-      "packages/core/src/sync-listener-config.test.ts",
-      "packages/core/src/enrollment-endpoint.test.ts",
-      "packages/cli/src/commands/sync-listener.test.ts",
-      "packages/engine/src/sync-listener.integration.test.ts",
-      "packages/engine/src/listener-publication.integration.test.ts",
-      "packages/engine/src/peer-connections.test.ts",
-      "packages/daemon/src/sync-listener.integration.test.ts",
-      "packages/daemon/src/listener-setup.integration.test.ts",
-      "packages/daemon/src/roster-peers.integration.test.ts",
-      "packages/cli/src/sync-listener-config.integration.test.ts",
-    ])
-      expect(listenerTests?.run).toContain(suite);
-    expect(
-      ci.jobs.check.steps.some((step: { run?: string }) => step.run?.includes("make test-all")),
-    ).toBe(true);
   });
 
   it("builds and collects only arm64 macOS artifacts while preserving other platforms", () => {
@@ -423,7 +399,7 @@ describe("packaged desktop validation isolation", () => {
     const { waitForCatalog } = await import("../packages/electron/scripts/desktop-validation.mjs");
     let calls = 0;
     const request = async () => ({
-      protocolVersion: "1",
+      protocolVersion: DAEMON_PROTOCOL_VERSION,
       catalog: { id: ++calls === 1 ? null : "ready-catalog" },
     });
     expect(await waitForCatalog({ request })).toMatchObject({ catalog: { id: "ready-catalog" } });
@@ -434,7 +410,7 @@ describe("packaged desktop validation isolation", () => {
     const { waitForCatalog } = await import("../packages/electron/scripts/desktop-validation.mjs");
     await expect(
       waitForCatalog({
-        request: async () => ({ protocolVersion: "1", catalog: { id: null } }),
+        request: async () => ({ protocolVersion: DAEMON_PROTOCOL_VERSION, catalog: { id: null } }),
         timeoutMs: 1,
       }),
     ).rejects.toThrow("readiness deadline");

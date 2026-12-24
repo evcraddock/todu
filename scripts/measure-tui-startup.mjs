@@ -42,7 +42,7 @@ async function measure(mode, trial) {
         timings[request.method] ??= elapsed();
         const frame = { id: request.id };
         if (request.method === "daemon.hello") {
-          frame.result = { protocolVersion: "1", daemonVersion: "fixture" };
+          frame.result = { protocolVersion: "2", daemonVersion: "fixture" };
         } else if (request.method === "events.subscribe") {
           frame.result = { subscribed: ["data.changed", "sync.statusChanged"] };
         } else if (request.method === "task.list") {

@@ -147,6 +147,8 @@ export interface ToduAgentApi {
   send(message: string): Promise<void>;
   abort(): Promise<void>;
   clear(): Promise<void>;
+  modelLabel(): Promise<string | null>;
+  onModelChanged(callback: (label: string | null) => void): () => void;
   setModel(provider: string, modelId: string): Promise<void>;
   focusEntity(entityType: string, entityId: string): Promise<void>;
   clearFocusedEntity(): Promise<void>;
@@ -245,7 +247,67 @@ export interface ToduSyncApi {
   join(catalogId: string): Promise<SyncJoinResult>;
 }
 
+export type MinimumWeekOutcome = {
+  status: "met" | "partial" | "unverified" | "not-met";
+  detail: string;
+};
+
+export interface FocusProjectReviewPreview {
+  projectId: string;
+  summary: string;
+}
+
+export interface ReviewTaskScope {
+  taskIds?: string[];
+  projectId: string;
+  projectName: string;
+  periodLabel: string;
+  weekStart: string;
+  weekEnd: string;
+}
+
+export interface WeeklyPlanPreview {
+  weekStart: string;
+  markdown: string;
+  reviewMarkdown?: string;
+  projectProgress?: Record<string, string>;
+  focusProjectReviews?: FocusProjectReviewPreview[];
+  otherProjectProgress?: Record<string, string>;
+  minimumOutcomes?: Record<string, MinimumWeekOutcome>;
+}
+
 export interface ToduApi {
+  planning: {
+    getWeekPlan(period: string): Promise<Result<import("@todu/core").WeekPlanInput | null>>;
+    saveWeekPlan(period: string, input: import("@todu/core").WeekPlanInput): Promise<Result<null>>;
+    getWeekReview(period: string): Promise<Result<import("@todu/core").WeekReviewReport | null>>;
+    generateWeekReview(
+      period: string,
+      categories: import("@todu/core").LifeCategory[],
+    ): Promise<import("@todu/core").WeekReviewReport>;
+
+    readWorkspace?(key: string): unknown;
+    writeWorkspace?(key: string, value: unknown): boolean;
+    goalChat(
+      input: import("@todu/core").PlanningChatInput,
+      requestId: string,
+    ): Promise<import("@todu/core").QuarterGoalChatReply | null>;
+    abortGoalChat(requestId: string): Promise<void>;
+    generateQuarterReview(period: string): Promise<import("@todu/core").QuarterReviewAnalysis>;
+    getQuarterReview(
+      period: string,
+    ): Promise<Result<import("@todu/core").QuarterReviewInput | null>>;
+    saveQuarterReview(
+      period: string,
+      input: import("@todu/core").QuarterReviewInput,
+    ): Promise<Result<null>>;
+    getQuarter(period: string): Promise<Result<import("@todu/core").QuarterPlanInput | null>>;
+    saveQuarter(
+      period: string,
+      input: import("@todu/core").QuarterPlanInput,
+    ): Promise<Result<null>>;
+    previewPlan(): Promise<WeeklyPlanPreview | null>;
+  };
   actor: ToduActorApi;
   project: ToduProjectApi;
   task: ToduTaskApi;

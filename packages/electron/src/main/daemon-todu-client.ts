@@ -57,7 +57,29 @@ export function createDaemonToduClient(daemon: Pick<DaemonConnectionManager, "re
   const invoke = <T>(method: string, params: Record<string, unknown> = {}) =>
     invokeDaemonResult<T>(daemon, method, params);
 
-  const client: DaemonBackedToduMethods = {
+  const planning: Pick<
+    Todu["planning"],
+    | "getWeekEvidence"
+    | "getWeekPlan"
+    | "getWeekReview"
+    | "saveWeekReview"
+    | "getQuarter"
+    | "getQuarterReview"
+    | "saveQuarterReview"
+    | "getQuarterEvidence"
+  > = {
+    getWeekPlan: (period) => invoke("planning.getWeekPlan", { period }),
+    getWeekReview: (period) => invoke("planning.getWeekReview", { period }),
+    saveWeekReview: (period, input) => invoke("planning.saveWeekReview", { period, input }),
+    getWeekEvidence: (period, timezone) => invoke("planning.getWeekEvidence", { period, timezone }),
+    getQuarter: (period) => invoke("planning.getQuarter", { period }),
+    getQuarterReview: (period) => invoke("planning.getQuarterReview", { period }),
+    saveQuarterReview: (period, input) => invoke("planning.saveQuarterReview", { period, input }),
+    getQuarterEvidence: (period, timezone) =>
+      invoke("planning.getQuarterEvidence", { period, timezone }),
+  };
+  const client: DaemonBackedToduMethods & { planning: typeof planning } = {
+    planning,
     actor: {
       list: () => invoke("actor.list", {}),
       create: (input) => invoke("actor.create", { input }),

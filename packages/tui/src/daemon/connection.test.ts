@@ -86,6 +86,43 @@ describe("TUI daemon connection", () => {
     connection.stop();
   });
 
+  it("reports how to upgrade an older daemon instead of a generic disconnect", async () => {
+    const socket = new FakeSocket();
+    const connection = createDaemonConnection({
+      socketPath: "/tmp/todu.sock",
+      connect: () => socket,
+    });
+    try {
+      connection.start();
+      socket.emit("connect");
+      await flushPromises();
+      const { id } = readLastRequest(socket);
+      socket.emit(
+        "data",
+        `${JSON.stringify({
+          id,
+          error: {
+            code: "PROTOCOL_MISMATCH",
+            message: "Protocol version mismatch",
+            details: { expected: "1", received: DAEMON_PROTOCOL_VERSION },
+          },
+        })}\n`,
+      );
+      await flushPromises();
+      const result = await connection.request("task.list");
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "PROTOCOL_MISMATCH",
+          message: expect.stringContaining("needs a newer Todu daemon"),
+        },
+      });
+      expect(connection.getSnapshot().error?.message).toContain("restart its service");
+    } finally {
+      connection.stop();
+    }
+  });
+
   it("reports failed state and schedules capped reconnect after connect failure", async () => {
     vi.useFakeTimers();
     const sockets = [new FakeSocket(), new FakeSocket(), new FakeSocket()];
