@@ -206,19 +206,13 @@ describe("desktop release metadata", () => {
 });
 
 describe("Apple Silicon-only macOS support", () => {
-  it("uses explicit native Linux and Apple Silicon desktop runners without losing validation", () => {
-    expect([
-      ...ci.jobs.desktop.strategy.matrix.include,
-      ...ci.jobs.desktop_mac.strategy.matrix.include,
-    ]).toEqual([
+  it("validates the native Linux desktop package in CI without a Mac packaging job", () => {
+    expect(ci.jobs.desktop_mac).toBeUndefined();
+    expect(ci.jobs.desktop.strategy.matrix.include).toEqual([
       { os: "ubuntu-latest", platform: "linux", arch: "x64" },
-      { os: "macos-15", platform: "mac", arch: "arm64" },
     ]);
-    for (const job of [ci.jobs.desktop, ci.jobs.desktop_mac]) {
-      expect(job.needs).toBe("check");
-      expect(job.if).toBe("needs.check.outputs.scope == 'full'");
-    }
-    expect(ci.jobs.desktop_mac.steps).toEqual(ci.jobs.desktop.steps);
+    expect(ci.jobs.desktop.needs).toBe("check");
+    expect(ci.jobs.desktop.if).toBe("needs.check.outputs.scope == 'full'");
     const steps = ci.jobs.desktop.steps as Array<{
       name: string;
       run?: string;

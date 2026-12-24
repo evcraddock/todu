@@ -83,7 +83,7 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             arch: x64
-    steps: &desktop_steps
+    steps:
       - name: Checkout
         uses: actions/checkout@v7.0.0
       - name: Set up Node
@@ -111,16 +111,3 @@ jobs:
           make build-cli-binary build-electron
           npm run --workspace=packages/electron dist:${{ matrix.platform }}:dir -- --${{ matrix.arch }}
           npm run --workspace=packages/electron validate:daemon-bundle:${{ matrix.platform }}
-
-  desktop_mac:
-    name: Desktop package (mac-arm64)
-    needs: check
-    if: needs.check.outputs.scope == 'full'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: macos-15
-            platform: mac
-            arch: arm64
-    steps: *desktop_steps
