@@ -206,26 +206,9 @@ describe("desktop release metadata", () => {
 });
 
 describe("Apple Silicon-only macOS support", () => {
-  it("validates the native Linux desktop package in CI without a Mac packaging job", () => {
-    expect(ci.jobs.desktop_mac).toBeUndefined();
-    expect(ci.jobs.desktop.strategy.matrix.include).toEqual([
-      { os: "ubuntu-latest", platform: "linux", arch: "x64" },
-    ]);
-    expect(ci.jobs.desktop.needs).toBe("check");
-    expect(ci.jobs.desktop.if).toBe("needs.check.outputs.scope == 'full'");
-    const steps = ci.jobs.desktop.steps as Array<{
-      name: string;
-      run?: string;
-      env?: Record<string, string>;
-    }>;
-    const guard = steps.find((step) => step.name === "Verify native desktop architecture");
-    expect(guard?.env?.EXPECTED_ARCH).toMatch(/^\$\{\{ matrix\.arch \}\}$/);
-    expect(guard?.run).toContain("process.arch");
-    const build = steps.find((step) => step.name === "Build and validate native desktop package");
-    expect(build?.run).toMatch(
-      /dist:\$\{\{ matrix\.platform \}\}:dir -- --\$\{\{ matrix\.arch \}\}/,
-    );
-    expect(build?.run).toMatch(/validate:daemon-bundle:\$\{\{ matrix\.platform \}\}/);
+  it("keeps desktop packaging out of CI", () => {
+    expect(Object.keys(ci.jobs)).toEqual(["check"]);
+    expect(ci.jobs.check["runs-on"]).toBe("ubuntu-latest");
   });
 
   it("keeps integration suites out of pull request and release workflows", () => {
