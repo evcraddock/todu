@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-24
+
+### Added
+- Added weekly and quarterly planning and reviews in the desktop Plan view, including saved drafts, focus projects, and AI-assisted review and planning (#603).
+- Added an assembled view of completed periods and links from review evidence back to tasks (#603).
+
+### Changed
+- The desktop uses Todu daemon protocol 2 and warns when the running daemon is incompatible. Upgrade the independently installed daemon to 0.29.0 and restart its service before opening this desktop version (#603).
+- The desktop and npm packages are released separately. This desktop release does not republish the daemon or terminal tools.
+
+### Fixed
+- Wait for the catalog to finish opening before serving the first planning request after a daemon restart (#603).
+
 ## [0.26.1] - 2026-10-24
 
 ### Changed
