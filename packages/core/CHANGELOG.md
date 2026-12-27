@@ -1,5 +1,11 @@
 # @todu/core
 
+## 0.29.1
+
+### Patch Changes
+
+- Support optional Focus Alignment and Looking Ahead sections on weekly reviews while keeping earlier reports readable.
+
 ## 0.29.0
 
 ### Minor Changes

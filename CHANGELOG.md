@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-27
+
+### Added
+
+- Weekly reviews cover work across projects, including unplanned work and progress on unfinished tasks. They include a journal summary, reflections for every configured Life Category, and practical next steps. A weekly plan adds Focus Alignment but is not required (#610).
+- Review evidence includes approved task comments, reading notes, habit streaks and the matching weekly health assessment. Project and task links take you back to the supporting records (#610).
+- Regenerate a saved weekly review after confirmation. Opening a review does not regenerate it, and a failed generation leaves the previous review available (#610).
+
+### Fixed
+
+- Includes the assistant dependencies and cold-start review fixes from 0.27.2, which was not published on GitHub. Release validation now checks that the packaged assistant can generate a first review (#609).
+
 ## [0.27.2] - 2026-12-27
 
 ### Fixed

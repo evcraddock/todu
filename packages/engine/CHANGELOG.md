@@ -1,5 +1,13 @@
 # @todu/engine
 
+## 0.25.2
+
+### Patch Changes
+
+- Support optional Focus Alignment and Looking Ahead sections on weekly reviews while keeping earlier reports readable.
+- Updated dependencies
+  - @todu/core@0.29.1
+
 ## 0.25.1
 
 ### Patch Changes
