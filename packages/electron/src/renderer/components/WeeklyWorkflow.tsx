@@ -18,6 +18,7 @@ import { MarkdownEditor } from "./MarkdownEditor.js";
 import { PlanReviewTabs } from "./PlanReviewTabs.js";
 import { WeeklyReviewReport } from "./WeeklyReviewReport.js";
 
+const intentLimit = 8_000;
 const blankPlan: WeekPlanInput = { minimum: "", focusProjects: [], taskIds: [] };
 function quarterForWeek(weekStart: string) {
   return `${weekStart.slice(0, 4)}-Q${Math.ceil(Number(weekStart.slice(5, 7)) / 3)}`;
@@ -139,6 +140,8 @@ export function WeeklyWorkflow({
   const firstCategory = draft.focusProjects.length + 2;
   // Retained notes from removed categories are not additional walkthrough steps.
   const categories = draft.lifeCategories?.slice(0, configured.length) ?? [];
+  const retained = draft.lifeCategories?.slice(configured.length) ?? [];
+  const oversized = draft.lifeCategories?.find(({ intent }) => intent.length > intentLimit);
   const lastStep = firstCategory + categories.length;
   const activeProject = draft.focusProjects[step - 2];
   const activeCategory = categories[step - firstCategory];
@@ -798,6 +801,9 @@ export function WeeklyWorkflow({
                 }
                 onChange={(intent) => updateIntent(topicId, () => intent)}
               />
+              {activeCategory && activeCategory.intent.length > intentLimit && (
+                <p role="alert">Shorten this intention to 8,000 characters or fewer.</p>
+              )}
             </div>
           )}
           {step === lastStep && (
@@ -814,6 +820,40 @@ export function WeeklyWorkflow({
                 placeholder="Of what you’ve planned, what has to happen for this week to count as a success?"
               />
             </div>
+          )}
+          {step === lastStep &&
+            retained.map(({ id, name, intent }) => (
+              <div
+                key={id}
+                className="quarter-note"
+                role="group"
+                aria-label={`Retained intention for ${name}`}
+              >
+                <strong>{name} · Removed from Settings</strong>
+                <MarkdownEditor
+                  value={intent}
+                  editable={!busy && !checkingAlignment}
+                  onChange={(value) => updateIntent(`category:${id}`, () => value)}
+                />
+              </div>
+            ))}
+          {step === lastStep && oversized && (
+            <p role="alert">
+              Shorten the intention for {oversized.name} to 8,000 characters or fewer.{" "}
+              {categories.includes(oversized) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setStep(firstCategory + categories.indexOf(oversized));
+                    setAlignment(undefined);
+                    setPage("edit");
+                  }}
+                >
+                  Edit {oversized.name}
+                </button>
+              )}
+            </p>
           )}
           {assistantActive &&
             planningAssistantTarget &&
@@ -944,7 +984,7 @@ export function WeeklyWorkflow({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busy || checkingAlignment}
+                  disabled={busy || checkingAlignment || !!oversized}
                   onClick={() => void save()}
                 >
                   {busy
@@ -960,7 +1000,11 @@ export function WeeklyWorkflow({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={updateTask.isPending || checkingProjects}
+                disabled={
+                  updateTask.isPending ||
+                  checkingProjects ||
+                  (activeCategory?.intent.length ?? 0) > intentLimit
+                }
                 onClick={() => void advance()}
               >
                 {step === 1 && projectSuggestions !== null ? "Continue planning" : "Next"}
@@ -969,7 +1013,7 @@ export function WeeklyWorkflow({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy}
+                disabled={busy || !!oversized}
                 onClick={() => void checkAlignment()}
               >
                 Finish week plan

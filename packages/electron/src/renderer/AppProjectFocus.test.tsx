@@ -660,6 +660,72 @@ describe("Planning navigation", () => {
     expect(await screen.findByText("Keep Sunday free.")).toBeTruthy();
   });
 
+  it("can correct a long intention even if its category is removed before saving", async () => {
+    const week = "2098-12-28";
+    const rest = { id: "rest", name: "Rest" };
+    const music = { id: "music", name: "Music" };
+    const long = "x".repeat(8001);
+    localStorage.setItem("todu:week-workspace:v1:selection", JSON.stringify(week));
+    localStorage.setItem("todu:quarter-workflow:v1:categories", JSON.stringify([rest, music]));
+    localStorage.setItem(
+      `todu:week-workspace:v1:${week}`,
+      JSON.stringify({
+        page: "edit",
+        step: 2,
+        projectPages: true,
+        categoryCount: 2,
+        draft: {
+          minimum: "Read.",
+          focusProjects: [],
+          taskIds: [],
+          lifeCategories: [
+            { ...rest, intent: long },
+            { ...music, intent: "" },
+          ],
+        },
+      }),
+    );
+    const saveWeekPlan = vi.fn().mockResolvedValue({ ok: true, value: null });
+    Object.assign(window.todu.planning, {
+      getWeekPlan: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      getWeekReview: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      saveWeekPlan,
+    });
+    Object.assign(window.todu, {
+      task: { list: vi.fn().mockResolvedValue({ ok: true, value: [] }) },
+    });
+    const open = () => {
+      const view = render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+      return view;
+    };
+    const first = open();
+    expect(await screen.findByText(/Shorten this intention/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
+    first.unmount();
+    localStorage.setItem("todu:quarter-workflow:v1:categories", JSON.stringify([music]));
+    open();
+    expect(await screen.findByText("Life Categories · Music")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const finish = screen.getByRole<HTMLButtonElement>("button", { name: "Finish week plan" });
+    expect(finish.disabled).toBe(true);
+    const retained = screen.getByRole("group", { name: "Retained intention for Rest" });
+    const editor = retained.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    expect(editor.textContent).toBe(long);
+    await act(async () => {
+      editor.innerHTML = "<p>Rest on Sunday.</p>";
+      fireEvent.input(editor);
+    });
+    expect(finish.disabled).toBe(false);
+    fireEvent.click(finish);
+    fireEvent.click(await screen.findByRole("button", { name: "Save week plan" }));
+    await waitFor(() => expect(saveWeekPlan).toHaveBeenCalledOnce());
+    expect(saveWeekPlan.mock.calls[0][1].lifeCategories).toEqual([
+      { ...music, intent: "" },
+      { ...rest, intent: "Rest on Sunday." },
+    ]);
+  });
+
   it("resumes a pre-category quarterly check at the first category without losing the draft", async () => {
     const week = "2098-12-28";
     const draft = {

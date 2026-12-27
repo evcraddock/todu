@@ -25,6 +25,32 @@ import { loadSettings } from "./settings.js";
 import { createToduTools } from "./tools.js";
 import { parseWeeklyReview, weeklyReviewInput } from "./weekly-review.js";
 
+function planningChatContent(input: PlanningChatInput): string {
+  const content = JSON.stringify(input);
+  if (Buffer.byteLength(content) <= 60_000) return content;
+  if (input.mode === "weekly-minimum") {
+    // Shorten only contextual excerpts. Keep messages, names, dates and target IDs intact.
+    const excerpts = new Set([
+      "intent",
+      "outcome",
+      "success",
+      "title",
+      "draft",
+      "lastWeek",
+      "quarterlyGoal",
+      "description",
+    ]);
+    for (const limit of [512, 256, 128, 64, 32]) {
+      const preview = JSON.stringify(input, (key, value) => {
+        if (!excerpts.has(key) || typeof value !== "string" || value.length <= limit) return value;
+        return `${value.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "")}…`;
+      });
+      if (Buffer.byteLength(preview) <= 60_000) return preview;
+    }
+  }
+  throw new Error("This goal conversation is too large.");
+}
+
 // ============================================================================
 // System Prompt
 // ============================================================================
@@ -272,9 +298,7 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
       ) {
         throw new Error("Invalid goal chat request.");
       }
-      const content = JSON.stringify(input);
-      if (Buffer.byteLength(content, "utf8") > 60_000)
-        throw new Error("This goal conversation is too large.");
+      const content = planningChatContent(input);
       if (!model) throw new Error("Choose an available model in Settings.");
       const job: { cancelled: boolean; runtime?: DurableAgentWorker } = { cancelled: false };
       activeGoalChats.set(requestId, job);

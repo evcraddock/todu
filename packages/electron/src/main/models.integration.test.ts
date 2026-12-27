@@ -300,6 +300,11 @@ describe("Pi Durable worker integration", () => {
         }),
       ),
     ]);
+    const categoryIntents = Array.from({ length: 24 }, (_, i) => ({
+      name: `Category ${i}`,
+      intent: "練".repeat(1000),
+    }));
+    expect(Buffer.byteLength(JSON.stringify(categoryIntents))).toBeGreaterThan(60_000);
     const weekly = await desktop.handlers.get("todu:planning:goal-chat")?.(
       null,
       {
@@ -309,6 +314,7 @@ describe("Pi Durable worker integration", () => {
         section: "Minimum Successful Week",
         draft: "",
         focusProjects: ["Demo Website Refresh"],
+        categoryIntents,
         commitments: [{ title: "Send report", dueDate: "2026-12-24" }],
         messages: [{ role: "user", text: "Suggest a realistic minimum" }],
       },
@@ -338,12 +344,14 @@ describe("Pi Durable worker integration", () => {
         section: "Quarterly goal check",
         draft: "",
         focusProjects: ["Demo"],
+        categoryIntents,
         commitments: [],
         alignment: { quarter: "2026-Q4", goals: [], targets: [{ id: "demo", name: "Demo" }] },
         messages: [{ role: "user", text: "Check alignment" }],
       },
       randomUUID(),
     );
+    expect(categoryIntents[0].intent).toHaveLength(1000);
     expect(check).toEqual({
       reply: "The demo supports the quarter’s goal.",
       adjustments: [{ target: "demo", text: "Ask three people to find Contact." }],
