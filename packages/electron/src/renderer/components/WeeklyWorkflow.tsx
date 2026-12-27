@@ -126,7 +126,7 @@ export function WeeklyWorkflow({
   const candidates = (projectQuery.data ?? [])
     .filter(({ id }) => !draft.focusProjects.some((project) => project.id === id))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const { data: tasks } = useTasks({ statuses: ["active", "inprogress", "waiting"] });
+  const { data: tasks } = useTasks({ status: ["active", "inprogress", "waiting"] });
   const updateTask = useUpdateTask();
   const previous = dayAt(weekStart, -7);
   const today = localDateKey();
