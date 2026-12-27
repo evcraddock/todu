@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, expect, it, vi } from "vitest";
-import { readWeekWorkspace, type WeekWorkspace } from "./week-workspace.js";
+import { readWeekWorkspace, type WeekWorkspace, weekDraft } from "./week-workspace.js";
 
 const week = "2026-12-27";
 const art = { id: "art", name: "Art" };
@@ -41,6 +41,22 @@ it("retains a completed category walkthrough until the configured list changes",
     { ...added, intent: "" },
     { ...art, intent: "Draw." },
   ]);
+});
+
+it("retains written intentions across repeated replacements of the entire Settings list", () => {
+  const snapshot = (generation: number) =>
+    Array.from({ length: 24 }, (_, index) => ({
+      id: `area-${generation}-${index}`,
+      name: `Area ${index}`,
+      intent: `Plan ${generation} for ${index}`,
+    }));
+  const original = { ...workspace.draft, lifeCategories: snapshot(1) };
+  const revised = weekDraft(original, snapshot(2));
+  for (const item of revised.lifeCategories.slice(0, 24)) item.intent = `Plan for ${item.id}`;
+  const current = weekDraft(revised, snapshot(3));
+  expect(current.lifeCategories).toHaveLength(72);
+  expect(current.lifeCategories.slice(24)).toEqual(revised.lifeCategories);
+  expect(current.lifeCategories.slice(48)).toEqual(original.lifeCategories);
 });
 
 it("keeps a paused legacy minimum and project intentions while resuming at the first category", () => {

@@ -208,6 +208,24 @@ describe("daemon vs engine parity", () => {
     expect((await call("planning.getWeekPlan")).result).toEqual(plan);
   });
 
+  it("saves weekly intentions retained across multiple changes of all 24 categories", async () => {
+    const period = "2026-12-27";
+    const call = (method: string, input?: unknown) =>
+      sendRequest(runtime!.config().socketPath, { id: method, method, params: { period, input } });
+    const plan = {
+      minimum: "Keep the original commitments",
+      focusProjects: [],
+      taskIds: [],
+      lifeCategories: Array.from({ length: 72 }, (_, index) => ({
+        id: `area-${index}`,
+        name: `Area ${index % 24}`,
+        intent: index < 24 ? "" : `Remember intention ${index}`,
+      })),
+    };
+    expect((await call("planning.saveWeekPlanWithCategories", plan)).result).toBeNull();
+    expect((await call("planning.getWeekPlan")).result).toEqual(plan);
+  });
+
   it("uses current schedules and estimates weekly outcomes from status and last edit time", async () => {
     const call = async (method: string, params: Record<string, unknown>) => {
       const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });

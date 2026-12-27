@@ -154,14 +154,9 @@ function parseWeekPlan(input: unknown): WeekPlanInput | null {
     plan.focusProjects[index].intent = project.intent;
   }
   if (input.lifeCategories !== undefined) {
-    // A plan can retain written intentions from a previous Settings list in addition
-    // to the current 24 categories. Match by ID even when a name has been reused.
-    if (
-      !Array.isArray(input.lifeCategories) ||
-      !input.lifeCategories.length ||
-      input.lifeCategories.length > 48
-    )
-      return null;
+    // The Settings limit applies to the current list, not intentions retained across
+    // multiple list changes. Validate each entry and require unique, stable IDs.
+    if (!Array.isArray(input.lifeCategories) || !input.lifeCategories.length) return null;
     const ids = new Set<string>();
     plan.lifeCategories = [];
     for (const item of input.lifeCategories) {
