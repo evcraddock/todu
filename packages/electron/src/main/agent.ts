@@ -368,15 +368,17 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
       const run = async (): Promise<WeekReviewReport> => {
         // Connect to the quarter containing the reviewed Sunday, not the new planning week.
         const quarterKey = `${sunday.getUTCFullYear()}-Q${Math.floor(sunday.getUTCMonth() / 3) + 1}`;
-        const [saved, plan, quarter, evidence] = await Promise.all([
-          todu.planning.getWeekReview(period),
+        const saved = await todu.planning.getWeekReview(period);
+        if (!saved.ok) throw new Error("Could not load the saved weekly review.");
+        if (saved.value) return saved.value;
+        const [plan, quarter, evidence] = await Promise.all([
           todu.planning.getWeekPlan(period),
           todu.planning.getQuarter(quarterKey),
           todu.planning.getWeekEvidence(period, loadSettings().timezone),
         ]);
-        if (!saved.ok || !plan.ok || !quarter.ok || !evidence.ok)
-          throw new Error("Could not load the week’s records.");
-        if (saved.value) return saved.value;
+        if (!plan.ok) throw new Error("Could not load the weekly plan.");
+        if (!quarter.ok) throw new Error("Could not load the quarterly plan.");
+        if (!evidence.ok) throw new Error("Could not load last week’s activity.");
         let previewMarkdown: string | undefined;
         if (!plan.value && !app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
           try {

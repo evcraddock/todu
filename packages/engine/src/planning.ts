@@ -1,4 +1,4 @@
-import type { DocHandle, Repo } from "@automerge/automerge-repo/slim";
+import type { DocHandle } from "@automerge/automerge-repo/slim";
 import {
   type CatalogDocument,
   err,
@@ -15,8 +15,12 @@ import {
   type WeekReviewReport,
 } from "@todu/core";
 
-import { getQuarterEvidence, getWeekEvidence, weekBounds } from "./quarter-review-evidence.js";
-import type { Todu } from "./todu.js";
+import {
+  type EvidenceSources,
+  getQuarterEvidence,
+  getWeekEvidence,
+  weekBounds,
+} from "./quarter-review-evidence.js";
 
 export interface PlanningNamespace {
   getWeekPlan(period: string): Promise<Result<WeekPlanInput | null>>;
@@ -188,8 +192,7 @@ function isWeekReview(input: unknown): input is WeekReviewReport {
 export function createPlanningNamespace(
   catalog: DocHandle<CatalogDocument>,
   flush: () => Promise<void>,
-  repo: Repo,
-  getTodu: () => Pick<Todu, "note" | "habit" | "task">,
+  getTodu: () => EvidenceSources,
 ): PlanningNamespace {
   const validPeriod = (period: string) => /^\d{4}-Q[1-4]$/.test(period);
   const validWeek = (period: string) => {
@@ -242,7 +245,7 @@ export function createPlanningNamespace(
         return err(validationError("period", "Expected a Sunday start date and valid timezone"));
       }
       try {
-        return ok(await getWeekEvidence(catalog, repo, getTodu(), period, timezone));
+        return ok(await getWeekEvidence(getTodu(), period, timezone));
       } catch {
         return err(storageError("Could not load the week’s records"));
       }
@@ -256,7 +259,7 @@ export function createPlanningNamespace(
         return err(validationError("timezone", "Expected a valid timezone"));
       }
       try {
-        return ok(await getQuarterEvidence(catalog, repo, getTodu(), period, timezone));
+        return ok(await getQuarterEvidence(getTodu(), period, timezone));
       } catch {
         return err(storageError("Could not load the quarter’s records"));
       }
