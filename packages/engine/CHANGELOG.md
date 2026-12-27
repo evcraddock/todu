@@ -1,5 +1,11 @@
 # @todu/engine
 
+## 0.25.1
+
+### Patch Changes
+
+- Fix weekly and quarterly review timeouts by using current task status and last edit time instead of replaying document history.
+
 ## 0.25.0
 
 ### Minor Changes

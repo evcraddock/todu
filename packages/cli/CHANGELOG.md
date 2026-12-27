@@ -1,5 +1,11 @@
 # @todu/cli
 
+## 0.25.4
+
+### Patch Changes
+
+- Require the updated Todu engine so new installations include the weekly and quarterly review timeout fix.
+
 ## 0.25.3
 
 ### Patch Changes
