@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-27
+
+### Fixed
+
+- Weekly planning now walks through every Life Category in Settings before Minimum Successful Week, even without Focus Projects or quarterly goals. You can write an intention, ask the assistant for a suggestion, or leave it blank (#614).
+- Drafts that reached the minimum or quarterly check before this update resume at the first category. Your project intentions and minimum are preserved (#614).
+
+### Upgrade
+
+- Update and restart the separately installed Todu daemon (0.29.3 or later) before saving a plan with Life Categories. If the daemon is too old, Desktop keeps your draft instead of saving without the category intentions.
+
 ## [0.28.1] - 2026-12-27
 
 ### Fixed
