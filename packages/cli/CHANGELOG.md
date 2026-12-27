@@ -1,5 +1,15 @@
 # @todu/cli
 
+## 0.25.5
+
+### Patch Changes
+
+- Require the matching Todu packages for weekly review report validation.
+- Updated dependencies
+  - @todu/daemon@0.29.2
+  - @todu/core@0.29.1
+  - @todu/engine@0.25.2
+
 ## 0.25.4
 
 ### Patch Changes
