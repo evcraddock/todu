@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import * as asar from "@electron/asar";
 import { DAEMON_PROTOCOL_VERSION } from "@todu/core";
+import { validateAssistantWorker } from "./validate-assistant-worker.mjs";
 
 export function createValidationEnv({ fixtureDir, parentEnv = process.env }) {
   const env = Object.fromEntries(
@@ -234,6 +235,8 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
       versions.electronRuntime,
       "Packaged Electron runtime differs from approved dependency",
     );
+    const period = "2026-12-20";
+    let weeklyReview;
     // Run the independent daemon with Node, never with the packaged desktop executable.
     const daemonEnv = { ...env };
     delete daemonEnv.ELECTRON_RUN_AS_NODE;
@@ -270,6 +273,7 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
             catalogId,
             "Standalone daemon changed catalog after graceful shutdown",
           );
+          assert.deepEqual(await request("planning.getWeekReview", { period }), weeklyReview);
           const projects = await request("project.list");
           assert.ok(
             projects.some(
@@ -280,6 +284,12 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
           );
         } else {
           catalogId = hello.catalog.id;
+          assert.equal(await request("planning.getWeekReview", { period }), null);
+          assert.equal(await request("planning.getWeekPlan", { period }), null);
+          assert.equal(await request("planning.getQuarter", { period: "2026-Q4" }), null);
+          const evidence = await request("planning.getWeekEvidence", { period, timezone: "UTC" });
+          weeklyReview = await validateAssistantWorker(path.dirname(appPath), executablePath, evidence);
+          await request("planning.saveWeekReview", { period, input: weeklyReview });
           const project = await request("project.create", {
             input: { name: "Desktop standalone persistence fixture" },
           });
@@ -309,7 +319,7 @@ export async function validatePackagedDesktop({ executablePath, appPath, rootDir
       JSON.stringify({
         versions,
         catalogId,
-        checks: ["runtime", "contents", "external-daemon", "subscribed-shutdown", "persisted-reopen"],
+        checks: ["runtime", "contents", "assistant-weekly-review", "external-daemon", "subscribed-shutdown", "persisted-reopen"],
       }),
     );
     succeeded = true;
