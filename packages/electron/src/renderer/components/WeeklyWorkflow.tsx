@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import type { WeeklyPlanAdjustment } from "@todu/core";
 import type { ProjectFilter, TaskId, WeekPlanInput, WeekReviewReport } from "@todu/core/browser";
 import { useEffect, useRef, useState } from "react";
@@ -7,6 +8,7 @@ import { readLifeCategories } from "../lib/quarter-workspace.js";
 import {
   readWeekWorkspace,
   type WeekWorkspace,
+  weekDraft,
   writeWeekWorkspace,
 } from "../lib/week-workspace.js";
 import type { ReviewTaskScope } from "../types/window.js";
@@ -38,6 +40,7 @@ function KeepWeekWorkspace({
   alignment,
   pausedAt,
   draft,
+  categoryCount,
   step,
   projectFilter,
 }: Omit<WeekWorkspace, "page" | "paused"> & {
@@ -58,10 +61,11 @@ function KeepWeekWorkspace({
             projectFilter,
             projectIntentsStep: true,
             projectPages: true,
+            categoryCount,
             alignment,
           },
     );
-  }, [week, page, draft, step, projectFilter, alignment, pausedAt]);
+  }, [week, page, draft, categoryCount, step, projectFilter, alignment, pausedAt]);
   return null;
 }
 
@@ -89,33 +93,33 @@ export function WeeklyWorkflow({
   const minimumEditor = useRef<HTMLDivElement>(null);
   const [plan, setPlan] = useState<WeekPlanInput | null>(null);
   const [review, setReview] = useState<WeekReviewReport | null>(null);
-  const [draft, setDraft] = useState(() => readWeekWorkspace(weekStart)?.draft ?? blankPlan);
+  const [configured] = useState(readLifeCategories);
+  const [workspace] = useState(() => readWeekWorkspace(weekStart, configured));
+  const [draft, setDraft] = useState<WeekPlanInput>(workspace?.draft ?? blankPlan);
   const [prior, setPrior] = useState<WeekReviewReport | null>(null);
   const [page, setPage] = useState<"plan" | WeekWorkspace["page"]>(() => {
-    const workspace = readWeekWorkspace(weekStart);
     if (workspace?.paused) return "plan";
     const saved = workspace?.page;
     if (saved !== "review" && weekEnd < localDateKey()) return "plan";
     return saved ?? "plan";
   });
   const [pausedAt, setPausedAt] = useState<WeekEditPage | null>(() => {
-    const workspace = readWeekWorkspace(weekStart);
     return workspace?.paused && (workspace.page === "edit" || workspace.page === "alignment")
       ? workspace.page
       : null;
   });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [alignment, setAlignment] = useState(() => readWeekWorkspace(weekStart)?.alignment);
+  const [alignment, setAlignment] = useState(workspace?.alignment);
   const [checkingAlignment, setCheckingAlignment] = useState(false);
   const [checkingProjects, setCheckingProjects] = useState(false);
   const [projectSuggestions, setProjectSuggestions] = useState<
     { id: string; name: string; reason: string }[] | null
   >(null);
   const [error, setError] = useState("");
-  const [step, setStep] = useState(() => readWeekWorkspace(weekStart)?.step ?? 0);
+  const [step, setStep] = useState(workspace?.step ?? 0);
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>(
-    () => readWeekWorkspace(weekStart)?.projectFilter ?? { priority: "high" },
+    workspace?.projectFilter ?? { priority: "high" },
   );
   const hasProjectFilter = Boolean(
     projectFilter.search || projectFilter.status || projectFilter.priority,
@@ -132,12 +136,47 @@ export function WeeklyWorkflow({
   const today = localDateKey();
   const ended = weekEnd < today;
   const screen = ended && page !== "review" ? "plan" : page;
-  const lastStep = draft.focusProjects.length + 2;
-  const activeProject = step >= 2 && step < lastStep ? draft.focusProjects[step - 2] : undefined;
+  const firstCategory = draft.focusProjects.length + 2;
+  // Retained notes from removed categories are not additional walkthrough steps.
+  const categories = draft.lifeCategories?.slice(0, configured.length) ?? [];
+  const lastStep = firstCategory + categories.length;
+  const activeProject = draft.focusProjects[step - 2];
+  const activeCategory = categories[step - firstCategory];
+  // Context is optional, including when resuming without the project picker or review.
+  const planningCategory = screen === "edit" && !!activeCategory;
+  const quarter = quarterForWeek(weekStart);
+  const { data: quarterPlan } = useQuery({
+    queryKey: ["planning", "quarter", quarter],
+    enabled: planningCategory,
+    queryFn: async () => {
+      const result = await window.todu.planning.getQuarter(quarter);
+      return result.ok ? result.value : null;
+    },
+  });
+  const { data: previousReview } = useQuery({
+    queryKey: ["planning", "review", previous],
+    enabled: planningCategory && !prior,
+    queryFn: async () => {
+      const result = await window.todu.planning.getWeekReview(previous);
+      return result.ok ? result.value : null;
+    },
+  });
+  const categoryGoal = quarterPlan?.goals.find(({ id }) => id === activeCategory?.id);
+  const lastWeek = (prior ?? previousReview)?.categories.find(
+    ({ id }) => id === activeCategory?.id,
+  )?.summary;
+  const activeTopic = activeProject ?? activeCategory;
+  const topicId = activeCategory ? `category:${activeCategory.id}` : activeProject?.id;
+  const categoryIntents = categories.flatMap(({ name, intent }) =>
+    intent.trim() ? [{ name, intent: intent.slice(0, 1000) }] : [],
+  );
+  const projectIntents = draft.focusProjects.flatMap(({ name, intent }) =>
+    intent?.trim() ? [{ name, intent: intent.slice(0, 1000) }] : [],
+  );
   const assistantActive =
     !loading &&
     (screen === "edit" || screen === "alignment") &&
-    (!!activeProject || step === lastStep);
+    (!!activeTopic || step === lastStep);
   const stepTitle =
     step === 0
       ? "Scheduled, due, and overdue"
@@ -145,7 +184,9 @@ export function WeeklyWorkflow({
         ? "Choose Focus Projects"
         : activeProject
           ? `Focus Projects · ${activeProject.name}`
-          : "Minimum Successful Week";
+          : activeCategory
+            ? `Life Categories · ${activeCategory.name}`
+            : "Minimum Successful Week";
   const onWeekOverview = !loading && screen === "plan";
   useEffect(() => {
     if (onWeekOverview) onHideWeeklyPlanAgent?.();
@@ -168,7 +209,7 @@ export function WeeklyWorkflow({
       return;
     }
     let current = true;
-    const restorePrior = readWeekWorkspace(weekStart)?.page === "prior";
+    const restorePrior = workspace?.page === "prior";
     void Promise.all([
       api.getWeekPlan(weekStart),
       api.getWeekReview(weekStart),
@@ -195,7 +236,7 @@ export function WeeklyWorkflow({
     return () => {
       current = false;
     };
-  }, [weekStart]);
+  }, [weekStart, workspace]);
 
   async function runReview(regenerate = false) {
     const pastWeek = regenerate && screen === "review";
@@ -229,7 +270,7 @@ export function WeeklyWorkflow({
       return;
     }
     setAlignment(undefined);
-    setDraft(plan ?? blankPlan);
+    setDraft(weekDraft(plan ?? blankPlan, configured));
     setStep(0);
     setPage("edit");
     setError("");
@@ -263,12 +304,13 @@ export function WeeklyWorkflow({
     setCheckingProjects(true);
     setError("");
     try {
-      const [quarter, active] = await Promise.all([
-        window.todu.planning.getQuarter(quarterForWeek(weekStart)),
+      const [quarterResult, active] = await Promise.all([
+        window.todu.planning.getQuarter(quarter),
         window.todu.project.list({ status: "active" }),
       ]);
-      if (!quarter.ok || !active.ok) throw new Error("Couldn’t check for other Focus Projects.");
-      const plan = quarter.value;
+      if (!quarterResult.ok || !active.ok)
+        throw new Error("Couldn’t check for other Focus Projects.");
+      const plan = quarterResult.value;
       if (plan) {
         const selected = new Set(draft.focusProjects.map(({ id }) => id));
         const activeById = new Map(
@@ -320,7 +362,6 @@ export function WeeklyWorkflow({
     setCheckingAlignment(true);
     setError("");
     try {
-      const quarter = quarterForWeek(weekStart);
       const result = await window.todu.planning.getQuarter(quarter);
       if (!result.ok) throw new Error("Couldn’t load the quarterly goals.");
       const goals = result.value?.goals.filter(({ outcome }) => outcome.trim()) ?? [];
@@ -336,9 +377,8 @@ export function WeeklyWorkflow({
           section: "Quarterly goal check",
           draft: draft.minimum,
           focusProjects: draft.focusProjects.map(({ name }) => name),
-          projectIntents: draft.focusProjects.flatMap(({ name, intent }) =>
-            intent?.trim() ? [{ name, intent: intent.slice(0, 1000) }] : [],
-          ),
+          projectIntents,
+          categoryIntents,
           commitments: [...new Set([...deadlineTasks, ...scheduledTasks])]
             .slice(0, 30)
             .map(({ title, dueDate, scheduledDate }) => ({
@@ -348,7 +388,10 @@ export function WeeklyWorkflow({
             })),
           alignment: {
             quarter,
-            targets: draft.focusProjects.map(({ id, name }) => ({ id, name })),
+            targets: [
+              ...draft.focusProjects.map(({ id, name }) => ({ id, name })),
+              ...categories.map(({ id, name }) => ({ id: `category:${id}`, name })),
+            ],
             goals: goals.map((goal) => ({
               ...goal,
               outcome: goal.outcome.slice(0, 900),
@@ -375,34 +418,43 @@ export function WeeklyWorkflow({
     }
   }
 
-  function adjustmentTarget(target: string) {
-    return target === "minimum"
-      ? "Minimum Successful Week"
-      : draft.focusProjects.find(({ id }) => id === target)?.name;
+  function topic(target: string) {
+    return (
+      categories.find(({ id }) => `category:${id}` === target) ??
+      draft.focusProjects.find(({ id }) => id === target)
+    );
   }
 
-  function hasAdjustment(adjustment: WeeklyPlanAdjustment) {
-    const field =
-      adjustment.target === "minimum"
-        ? draft.minimum
-        : draft.focusProjects.find(({ id }) => id === adjustment.target)?.intent;
-    return (field ?? "").split(/\n{2,}/).some((part) => part.trim() === adjustment.text);
+  function updateIntent(target: string, update: (value: string) => string) {
+    setDraft((previous) => {
+      if (target === "minimum") return { ...previous, minimum: update(previous.minimum) };
+      if (target.startsWith("category:")) {
+        return {
+          ...previous,
+          lifeCategories: previous.lifeCategories?.map((item) =>
+            `category:${item.id}` === target ? { ...item, intent: update(item.intent) } : item,
+          ),
+        };
+      }
+      return {
+        ...previous,
+        focusProjects: previous.focusProjects.map((item) =>
+          item.id === target ? { ...item, intent: update(item.intent ?? "") } : item,
+        ),
+      };
+    });
+  }
+
+  function hasAdjustment({ target, text }: WeeklyPlanAdjustment) {
+    const field = target === "minimum" ? draft.minimum : topic(target)?.intent;
+    return (field ?? "").split(/\n{2,}/).some((part) => part.trim() === text);
   }
 
   function addAdjustment({ target, text }: WeeklyPlanAdjustment) {
-    const append = (value = "") =>
+    updateIntent(target, (value) =>
       value.split(/\n{2,}/).some((part) => part.trim() === text)
         ? value
-        : [value.trimEnd(), text].filter(Boolean).join("\n\n");
-    setDraft((previous) =>
-      target === "minimum"
-        ? { ...previous, minimum: append(previous.minimum) }
-        : {
-            ...previous,
-            focusProjects: previous.focusProjects.map((project) =>
-              project.id === target ? { ...project, intent: append(project.intent) } : project,
-            ),
-          },
+        : [value.trimEnd(), text].filter(Boolean).join("\n\n"),
     );
   }
 
@@ -412,7 +464,13 @@ export function WeeklyWorkflow({
     setError("");
     try {
       const result = await window.todu.planning.saveWeekPlan(weekStart, draft);
-      if (!result.ok) throw new Error("Couldn’t save the weekly plan.");
+      if (!result.ok) {
+        throw new Error(
+          result.error.type === "storage"
+            ? result.error.message
+            : "Couldn’t save the weekly plan. Your draft is still here.",
+        );
+      }
       setPlan(draft);
       setPage("plan");
     } catch (failure) {
@@ -454,6 +512,7 @@ export function WeeklyWorkflow({
         week={weekStart}
         page={screen}
         draft={draft}
+        categoryCount={configured.length}
         step={step}
         projectFilter={projectFilter}
         alignment={alignment}
@@ -483,6 +542,23 @@ export function WeeklyWorkflow({
                 </ul>
               ) : (
                 <p>No Focus Projects selected.</p>
+              )}
+              {plan.lifeCategories && (
+                <>
+                  <h4>Life Categories</h4>
+                  <ul>
+                    {plan.lifeCategories.map(({ id, name, intent }) => (
+                      <li key={id}>
+                        <strong>{name}</strong>
+                        {intent.trim() ? (
+                          <MarkdownEditor value={intent} editable={false} />
+                        ) : (
+                          " — No intention set"
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
               {plan.taskIds.length > 0 && <p>{plan.taskIds.length} selected tasks</p>}
             </>
@@ -686,25 +762,41 @@ export function WeeklyWorkflow({
               )}
             </>
           )}
-          {activeProject && (
+          {activeTopic && topicId && (
             <div
-              key={activeProject.id}
+              key={topicId}
               className="quarter-note"
               role="group"
-              aria-label={`This week for ${activeProject.name}`}
+              aria-label={`This week for ${activeTopic.name}`}
             >
-              <strong>What do you want to accomplish on this project this week?</strong>
+              {activeCategory ? (
+                <>
+                  {categoryGoal && (
+                    <div>
+                      <strong>Quarterly goal</strong>
+                      <MarkdownEditor value={categoryGoal.outcome} editable={false} />
+                    </div>
+                  )}
+                  {lastWeek && (
+                    <div>
+                      <strong>Last week</strong>
+                      <MarkdownEditor value={lastWeek} editable={false} />
+                    </div>
+                  )}
+                  <strong>What deserves your attention in {activeCategory.name} this week?</strong>
+                  <p>Leave this blank if nothing needs attention this week.</p>
+                </>
+              ) : (
+                <strong>What do you want to accomplish on this project this week?</strong>
+              )}
               <MarkdownEditor
-                value={activeProject.intent ?? ""}
-                placeholder="What would you like to get done or move forward?"
-                onChange={(intent) =>
-                  setDraft((previous) => ({
-                    ...previous,
-                    focusProjects: previous.focusProjects.map((item) =>
-                      item.id === activeProject.id ? { ...item, intent } : item,
-                    ),
-                  }))
+                value={activeTopic.intent ?? ""}
+                placeholder={
+                  activeCategory
+                    ? "What would you like to do or maintain?"
+                    : "What would you like to get done or move forward?"
                 }
+                onChange={(intent) => updateIntent(topicId, () => intent)}
               />
             </div>
           )}
@@ -727,13 +819,20 @@ export function WeeklyWorkflow({
             planningAssistantTarget &&
             createPortal(
               <GoalPlanningChat
-                key={activeProject?.id ?? "weekly-minimum"}
+                key={topicId ?? "weekly-minimum"}
                 context={{
                   mode: "weekly-minimum",
                   weekStart,
                   weekEnd,
-                  section: activeProject?.name ?? "Minimum Successful Week",
-                  draft: activeProject ? (activeProject.intent ?? "") : draft.minimum,
+                  section: activeTopic?.name ?? "Minimum Successful Week",
+                  draft: activeTopic ? (activeTopic.intent ?? "") : draft.minimum,
+                  activeCategory: activeCategory
+                    ? {
+                        name: activeCategory.name,
+                        quarterlyGoal: categoryGoal?.outcome.slice(0, 1000),
+                        lastWeek: lastWeek?.slice(0, 1500),
+                      }
+                    : undefined,
                   activeProject: activeProject
                     ? {
                         name: activeProject.name,
@@ -743,9 +842,8 @@ export function WeeklyWorkflow({
                       }
                     : undefined,
                   focusProjects: draft.focusProjects.map(({ name }) => name),
-                  projectIntents: draft.focusProjects.flatMap(({ name, intent }) =>
-                    intent?.trim() ? [{ name, intent: intent.slice(0, 1000) }] : [],
-                  ),
+                  projectIntents,
+                  categoryIntents,
                   commitments: [...new Set([...deadlineTasks, ...scheduledTasks])]
                     .filter((task) => !activeProject || task.projectId === activeProject.id)
                     .slice(0, 40)
@@ -757,22 +855,8 @@ export function WeeklyWorkflow({
                 }}
                 onUse={(field, value) => {
                   if (field !== "outcome") return;
-                  if (!activeProject) {
-                    reviseMinimum(value);
-                    return;
-                  }
-                  setDraft((previous) =>
-                    activeProject
-                      ? {
-                          ...previous,
-                          focusProjects: previous.focusProjects.map((project) =>
-                            project.id === activeProject.id
-                              ? { ...project, intent: value }
-                              : project,
-                          ),
-                        }
-                      : { ...previous, minimum: value },
-                  );
+                  if (topicId) updateIntent(topicId, () => value);
+                  else reviseMinimum(value);
                 }}
               />,
               planningAssistantTarget,
@@ -788,7 +872,10 @@ export function WeeklyWorkflow({
               )}
               {alignment && <MarkdownEditor value={alignment.markdown} editable={false} />}
               {alignment?.adjustments?.map((adjustment) => {
-                const name = adjustmentTarget(adjustment.target);
+                const name =
+                  adjustment.target === "minimum"
+                    ? "Minimum Successful Week"
+                    : topic(adjustment.target)?.name;
                 if (!name) return null;
                 const added = hasAdjustment(adjustment);
                 return (
@@ -864,7 +951,9 @@ export function WeeklyWorkflow({
                     ? "Saving…"
                     : alignment?.adjustments?.some(hasAdjustment)
                       ? "Save updated plan"
-                      : "Save without changes"}
+                      : alignment?.adjustments?.length
+                        ? "Save without changes"
+                        : "Save week plan"}
                 </button>
               </>
             ) : step < lastStep ? (

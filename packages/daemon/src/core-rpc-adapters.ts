@@ -54,15 +54,18 @@ export function createCoreNamespaceHandlers(
   options: CreateCoreNamespaceHandlersOptions,
 ): DaemonRpcNamespaceHandlers {
   const method = createMethodExecutor(options.getTodu);
+  const saveWeekPlan = method(async (request, todu) =>
+    todu.planning.saveWeekPlan(getRequiredStringParam(request, "period"), request.params.input),
+  );
 
   return {
     planning: {
       getWeekPlan: method(async (request, todu) =>
         todu.planning.getWeekPlan(getRequiredStringParam(request, "period")),
       ),
-      saveWeekPlan: method(async (request, todu) =>
-        todu.planning.saveWeekPlan(getRequiredStringParam(request, "period"), request.params.input),
-      ),
+      saveWeekPlan,
+      // Older daemons silently discard category intentions on the original method.
+      saveWeekPlanWithCategories: saveWeekPlan,
       getWeekReview: method(async (request, todu) =>
         todu.planning.getWeekReview(getRequiredStringParam(request, "period")),
       ),

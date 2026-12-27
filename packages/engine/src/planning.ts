@@ -131,7 +131,7 @@ function parseReview(input: unknown): QuarterReviewInput | null {
   return review;
 }
 
-function isWeekPlan(input: unknown): input is WeekPlanInput {
+function parseWeekPlan(input: unknown): WeekPlanInput | null {
   if (
     !isRecord(input) ||
     typeof input.minimum !== "string" ||
@@ -140,17 +140,44 @@ function isWeekPlan(input: unknown): input is WeekPlanInput {
     input.taskIds.length > 500 ||
     !input.taskIds.every(nonEmpty)
   )
-    return false;
-  return (
-    Array.isArray(input.focusProjects) &&
-    input.focusProjects.every(
-      (project) =>
-        isRecord(project) &&
-        (project.intent === undefined ||
-          (typeof project.intent === "string" && project.intent.length <= 8_000)),
-    ) &&
-    parsePlan({ focusProjects: input.focusProjects, goals: [] }) !== null
-  );
+    return null;
+  const projects = parsePlan({ focusProjects: input.focusProjects, goals: [] });
+  if (!projects || !Array.isArray(input.focusProjects)) return null;
+  const plan: WeekPlanInput = {
+    minimum: input.minimum,
+    taskIds: [...new Set(input.taskIds)],
+    focusProjects: projects.focusProjects,
+  };
+  for (const [index, project] of input.focusProjects.entries()) {
+    if (project.intent === undefined) continue;
+    if (typeof project.intent !== "string" || project.intent.length > 8_000) return null;
+    plan.focusProjects[index].intent = project.intent;
+  }
+  if (input.lifeCategories !== undefined) {
+    // A plan can retain written intentions from a previous Settings list in addition
+    // to the current 24 categories. Match by ID even when a name has been reused.
+    if (
+      !Array.isArray(input.lifeCategories) ||
+      !input.lifeCategories.length ||
+      input.lifeCategories.length > 48
+    )
+      return null;
+    const ids = new Set<string>();
+    plan.lifeCategories = [];
+    for (const item of input.lifeCategories) {
+      const category = parseLifeCategories([item])?.[0];
+      if (
+        !category ||
+        ids.has(category.id) ||
+        typeof item.intent !== "string" ||
+        item.intent.length > 8_000
+      )
+        return null;
+      ids.add(category.id);
+      plan.lifeCategories.push({ ...category, intent: item.intent });
+    }
+  }
+  return plan;
 }
 
 function isWeekReview(input: unknown): input is WeekReviewReport {
@@ -212,11 +239,11 @@ export function createPlanningNamespace(
     },
     async saveWeekPlan(period, input) {
       if (!validWeek(period)) return invalidWeek();
-      if (!isWeekPlan(input)) return err(validationError("input", "Invalid weekly plan"));
-      const { minimum, focusProjects, taskIds } = input;
+      const plan = parseWeekPlan(input);
+      if (!plan) return err(validationError("input", "Invalid weekly plan"));
       try {
         catalog.change((doc) => {
-          doc[`weekPlan:${period}`] = { minimum, focusProjects, taskIds: [...new Set(taskIds)] };
+          doc[`weekPlan:${period}`] = plan;
         });
         await flush();
         return ok(null);

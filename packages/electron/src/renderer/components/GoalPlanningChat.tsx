@@ -3,6 +3,38 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { AgentComposer } from "./AgentComposer.js";
 import { MarkdownEditor } from "./MarkdownEditor.js";
 
+const prompts = {
+  category: {
+    introduction: "Talk through what deserves attention in this area of your life this week.",
+    proposal: "Suggested intention",
+    placeholder: "Ask about this Life Category…",
+    starter: "Suggest one realistic intention for this Life Category this week.",
+    action: "Suggest an intention",
+  },
+  project: {
+    introduction: "Talk through what would move this project forward this week.",
+    proposal: "Suggested outcome",
+    placeholder: "Ask about this project…",
+    starter: "Suggest one realistic outcome for this Focus Project this week.",
+    action: "Suggest an outcome",
+  },
+  minimum: {
+    introduction: "Talk through what has to happen for this week to count as a success.",
+    proposal: "Suggested minimum",
+    placeholder: "Ask about this week…",
+    starter: "Suggest a realistic Minimum Successful Week.",
+    action: "Suggest a minimum",
+  },
+  quarter: {
+    introduction:
+      "Talk through what you want this quarter, or ask how you’ll know you made progress.",
+    proposal: "Suggested goal",
+    placeholder: "Ask a question about this goal…",
+    starter: "Suggest a goal and a concrete sign of progress for this quarter.",
+    action: "Suggest a goal",
+  },
+};
+
 export function GoalPlanningChat({
   context,
   onUse,
@@ -15,7 +47,13 @@ export function GoalPlanningChat({
   onUse: (field: "outcome" | "success", value: string) => void;
 }) {
   const forWeek = context.mode === "weekly-minimum";
-  const forProject = context.mode === "weekly-minimum" && Boolean(context.activeProject);
+  const prompt = !forWeek
+    ? prompts.quarter
+    : context.activeCategory
+      ? prompts.category
+      : context.activeProject
+        ? prompts.project
+        : prompts.minimum;
   const [messages, setMessages] = useState<
     Array<{
       id: number;
@@ -98,15 +136,7 @@ export function GoalPlanningChat({
         role="log"
         aria-label={forWeek ? "Weekly planning chat messages" : "Goal chat messages"}
       >
-        {messages.length === 0 && (
-          <p>
-            {forProject
-              ? "Talk through what would move this project forward this week."
-              : forWeek
-                ? "Talk through what has to happen for this week to count as a success."
-                : "Talk through what you want this quarter, or ask how you’ll know you made progress."}
-          </p>
-        )}
+        {messages.length === 0 && <p>{prompt.introduction}</p>}
         {messages.map((message) => (
           <article
             key={message.id}
@@ -120,13 +150,7 @@ export function GoalPlanningChat({
             )}
             {message.proposal?.goal && (
               <div className="goal-chat-proposal">
-                <strong>
-                  {forProject
-                    ? "Suggested outcome"
-                    : forWeek
-                      ? "Suggested minimum"
-                      : "Suggested goal"}
-                </strong>
+                <strong>{prompt.proposal}</strong>
                 <p>{message.proposal.goal}</p>
                 <button
                   type="button"
@@ -162,13 +186,7 @@ export function GoalPlanningChat({
       </div>
       <AgentComposer
         label={forWeek ? "Message planning assistant" : "Message goal assistant"}
-        placeholder={
-          forProject
-            ? "Ask about this project…"
-            : forWeek
-              ? "Ask about this week…"
-              : "Ask a question about this goal…"
-        }
+        placeholder={prompt.placeholder}
         value={input}
         onChange={setInput}
         onSend={() => void send()}
@@ -180,17 +198,9 @@ export function GoalPlanningChat({
             type="button"
             className="btn btn-secondary goal-chat-starter"
             disabled={sending}
-            onClick={() =>
-              void send(
-                forProject
-                  ? "Suggest one realistic outcome for this Focus Project this week."
-                  : forWeek
-                    ? "Suggest a realistic Minimum Successful Week."
-                    : "Suggest a goal and a concrete sign of progress for this quarter.",
-              )
-            }
+            onClick={() => void send(prompt.starter)}
           >
-            {forProject ? "Suggest an outcome" : forWeek ? "Suggest a minimum" : "Suggest a goal"}
+            {prompt.action}
           </button>
         }
       />

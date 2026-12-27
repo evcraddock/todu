@@ -93,6 +93,8 @@ export interface WeekMinimumChatInput {
   focusProjects: string[];
   projectIntents?: { name: string; intent: string }[];
   activeProject?: { name: string; description?: string };
+  activeCategory?: { name: string; quarterlyGoal?: string; lastWeek?: string };
+  categoryIntents?: { name: string; intent: string }[];
   alignment?: {
     quarter: string;
     goals: QuarterPlanGoal[];
@@ -118,6 +120,8 @@ export interface QuarterGoalChatReply {
 
 export interface WeekPlanInput {
   minimum: string;
+  /** Ordered snapshot; absent on plans saved before the Life Categories walkthrough. */
+  lifeCategories?: (LifeCategory & { intent: string })[];
   focusProjects: (QuarterPlanInput["focusProjects"][number] & { intent?: string })[];
   taskIds: string[];
 }

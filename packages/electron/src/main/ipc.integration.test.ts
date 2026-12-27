@@ -2,6 +2,32 @@ import { describe, expect, it, vi } from "vitest";
 import { createDaemonIpcHandlers, mapDaemonErrorToToduError } from "./ipc.js";
 
 describe("createDaemonIpcHandlers", () => {
+  it("never retries a category plan on a legacy method that drops the intentions", async () => {
+    const daemon = {
+      request: vi.fn().mockResolvedValue({
+        ok: false,
+        error: { code: "METHOD_NOT_FOUND", message: "Unknown method" },
+      }),
+    };
+    const save = createDaemonIpcHandlers({ daemon, storagePath: "/tmp/todu-ipc-test" })[
+      "todu:planning:save-week-plan"
+    ];
+    const input = {
+      minimum: "",
+      taskIds: [],
+      focusProjects: [],
+      lifeCategories: [{ id: "art", name: "Art", intent: "Draw." }],
+    };
+    expect(await save(undefined, "2026-12-27", input)).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining("Update and restart the Todu daemon") },
+    });
+    expect(daemon.request).toHaveBeenCalledExactlyOnceWith("planning.saveWeekPlanWithCategories", {
+      period: "2026-12-27",
+      input,
+    });
+  });
+
   it("routes quarterly plans to the built-in daemon API", async () => {
     const input = { focusProjects: [], goals: [] };
     const daemon = { request: vi.fn().mockResolvedValue({ ok: true, value: null }) };

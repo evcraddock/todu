@@ -330,7 +330,7 @@ describe("Planning navigation", () => {
     expect(screen.getByRole("heading", { name: "Choose Focus Projects" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove Second Project" })).toBeNull();
     fireEvent.click(recommended);
-    expect(screen.getByText("1 of 4")).toBeTruthy();
+    expect(screen.getByText("1 of 10")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue planning" }));
     expect(screen.getByRole("group", { name: "This week for Weekly Project" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back", exact: true }));
@@ -338,7 +338,7 @@ describe("Planning navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
     expect(screen.queryByRole("heading", { name: /^Choose tasks/ })).toBeNull();
     await screen.findByRole("heading", { name: "Planning Assistant" });
-    expect(screen.getByText("2 of 4")).toBeTruthy();
+    expect(screen.getByText("2 of 10")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "This week for Second Project" })).toBeNull();
     vi.mocked(window.todu.planning.goalChat).mockResolvedValueOnce({
       reply: "Start with one deliverable.",
@@ -363,8 +363,39 @@ describe("Planning navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
     expect(screen.getByRole("group", { name: "This week for Second Project" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "This week for Weekly Project" })).toBeNull();
-    expect(screen.getByText("3 of 4")).toBeTruthy();
+    expect(screen.getByText("3 of 10")).toBeTruthy();
+    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        focusProjects: [],
+        goals: [{ id: "music", name: "Music", outcome: "Record a new song.", success: "" }],
+      },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    expect(await screen.findByText("Record a new song.")).toBeTruthy();
+    expect(screen.getByText("Practice logged.")).toBeTruthy();
+    vi.mocked(window.todu.planning.goalChat).mockResolvedValueOnce({
+      reply: "Keep it simple.",
+      goal: "Set aside time for practice.",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest an intention" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use suggestion" }));
+    expect(window.todu.planning.goalChat).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        activeCategory: {
+          name: "Music",
+          quarterlyGoal: "Record a new song.",
+          lastWeek: "Practice logged.",
+        },
+        draft: "",
+      }),
+      expect.any(String),
+    );
+    const categoryIntents = [{ name: "Music", intent: "Set aside time for practice." }];
+    for (const name of ["Music", "Family", "Work", "Education", "Health", "Finance"]) {
+      expect(screen.getByRole("heading", { name: `Life Categories · ${name}` })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    }
     expect(screen.getByRole("heading", { name: "Minimum Successful Week" })).toBeTruthy();
     const editor = screen
       .getByRole("group", { name: "Minimum Successful Week" })
@@ -382,7 +413,7 @@ describe("Planning navigation", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     expect(await screen.findByText("Send the report.")).toBeTruthy();
-    expect(screen.getByText("4 of 4")).toBeTruthy();
+    expect(screen.getByText("10 of 10")).toBeTruthy();
     expect(generateWeekReview).toHaveBeenCalledOnce();
     expect(await screen.findByRole("heading", { name: "Planning Assistant" })).toBeTruthy();
     vi.mocked(window.todu.planning.goalChat).mockResolvedValueOnce({
@@ -400,6 +431,7 @@ describe("Planning navigation", () => {
         expect.objectContaining({
           mode: "weekly-minimum",
           draft: "Send the report.",
+          categoryIntents,
           focusProjects: ["Weekly Project", "Second Project"],
           projectIntents: [{ name: "Weekly Project", intent: "Publish the test page." }],
           commitments,
@@ -426,7 +458,7 @@ describe("Planning navigation", () => {
       reply: "The demo page supports shipping the demo. Consider a short feedback session.",
       adjustments: [
         { target: "weekly-project", text: "Ask someone to test the page on a phone." },
-        { target: "minimum", text: "Add an extra report." },
+        { target: "category:music", text: "Keep Saturday free for practice." },
       ],
     });
     expect(saveWeekPlan).not.toHaveBeenCalled();
@@ -440,9 +472,11 @@ describe("Planning navigation", () => {
       expect.objectContaining({
         alignment: expect.objectContaining({
           quarter: expect.stringMatching(/^\d{4}-Q[1-4]$/),
+          targets: expect.arrayContaining([{ id: "category:music", name: "Music" }]),
           goals,
         }),
         draft: "Send the report before the deadline.",
+        categoryIntents,
         commitments,
         projectIntents: [{ name: "Weekly Project", intent: "Publish the test page." }],
       }),
@@ -461,6 +495,7 @@ describe("Planning navigation", () => {
     ).toBe(true);
     expect(screen.getByRole("region", { name: "Quarterly goal check" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save without changes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add to Music" }));
     fireEvent.click(screen.getByRole("button", { name: "Add to Weekly Project" }));
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Added to Weekly Project" }).disabled,
@@ -478,6 +513,11 @@ describe("Planning navigation", () => {
       },
       { id: "second-project", name: "Second Project" },
     ]);
+    expect(saveWeekPlan.mock.calls[0][1].lifeCategories[0]).toEqual({
+      id: "music",
+      name: "Music",
+      intent: "Set aside time for practice.\n\nKeep Saturday free for practice.",
+    });
     expect(saveWeekPlan.mock.calls[0][1].taskIds).toEqual([]);
     expect(saveWeekPlan.mock.calls[0][1].minimum).toBe("Send the report before the deadline.");
     expect(update).toHaveBeenCalledTimes(1);
@@ -552,6 +592,127 @@ describe("Planning navigation", () => {
     );
     click("Side project");
     expect(await screen.findByText("Project detail: side")).toBeTruthy();
+  });
+
+  it("walks through configured categories without projects or goals and reopens the intentions", async () => {
+    const categories = [
+      { id: "rest", name: "Rest" },
+      { id: "friends", name: "Community" },
+    ];
+    localStorage.setItem("todu:quarter-workflow:v1:categories", JSON.stringify(categories));
+    const saveWeekPlan = vi.fn().mockResolvedValue({ ok: true, value: null });
+    const getWeekPlan = vi.fn().mockResolvedValue({ ok: true, value: null });
+    Object.assign(window.todu.planning, {
+      getWeekPlan,
+      getWeekReview: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      generateWeekReview: vi.fn().mockRejectedValue(new Error("Review unavailable")),
+      saveWeekPlan,
+    });
+    Object.assign(window.todu, {
+      task: { list: vi.fn().mockResolvedValue({ ok: true, value: [] }) },
+    });
+    const open = () => {
+      const view = render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+      return view;
+    };
+    const click = async (name: string) =>
+      fireEvent.click(await screen.findByRole("button", { name }));
+    let view = open();
+    await click("Today");
+    await click("Start planning");
+    await click("Plan without the review");
+    await click("Next");
+    await click("Next");
+    const rest = await screen.findByRole("group", { name: "This week for Rest" });
+    const editor = rest.querySelector('[contenteditable="true"]') as HTMLElement;
+    await act(async () => {
+      editor.innerHTML = "<p>Keep Sunday free.</p>";
+      fireEvent.input(editor);
+    });
+    await click("Next");
+    expect(screen.getByText("Life Categories · Community")).toBeTruthy();
+    view.unmount();
+    view = open();
+    expect(await screen.findByText("Life Categories · Community")).toBeTruthy();
+    await click("Back");
+    expect(await screen.findByText("Keep Sunday free.")).toBeTruthy();
+    await click("Next");
+    await click("Next");
+    await click("Finish week plan");
+    expect(await screen.findByText(/There are no saved goals/)).toBeTruthy();
+    expect(window.todu.planning.goalChat).not.toHaveBeenCalled();
+    expect(saveWeekPlan).not.toHaveBeenCalled();
+    await click("Save week plan");
+    expect(await screen.findByRole("heading", { name: "Life Categories" })).toBeTruthy();
+    const saved = saveWeekPlan.mock.calls[0][1];
+    expect(saved.lifeCategories).toEqual([
+      { ...categories[0], intent: "Keep Sunday free." },
+      { ...categories[1], intent: "" },
+    ]);
+    view.unmount();
+    getWeekPlan.mockResolvedValue({ ok: true, value: saved });
+    open();
+    expect(await screen.findByText("Keep Sunday free.")).toBeTruthy();
+    await click("Edit week plan");
+    await click("Next");
+    await click("Next");
+    expect(await screen.findByText("Keep Sunday free.")).toBeTruthy();
+  });
+
+  it("resumes a pre-category quarterly check at the first category without losing the draft", async () => {
+    const week = "2098-12-28";
+    const draft = {
+      minimum: "Keep the budget ready.",
+      focusProjects: [{ id: "p", name: "Budget", intent: "Verify balances." }],
+      taskIds: ["old"],
+    };
+    localStorage.setItem("todu:week-workspace:v1:selection", JSON.stringify(week));
+    localStorage.setItem(
+      "todu:quarter-workflow:v1:categories",
+      JSON.stringify([{ id: "rest", name: "Rest" }]),
+    );
+    localStorage.setItem(
+      `todu:week-workspace:v1:${week}`,
+      JSON.stringify({
+        page: "alignment",
+        step: 3,
+        draft,
+        projectPages: true,
+        alignment: { markdown: "Old comparison" },
+      }),
+    );
+    const saveWeekPlan = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { type: "storage", message: "Update the daemon." },
+      })
+      .mockResolvedValue({ ok: true, value: null });
+    Object.assign(window.todu.planning, {
+      getWeekPlan: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      getWeekReview: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      saveWeekPlan,
+    });
+    Object.assign(window.todu, {
+      task: { list: vi.fn().mockResolvedValue({ ok: true, value: [] }) },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText("Life Categories · Rest")).toBeTruthy();
+    expect(screen.queryByText("Old comparison")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(draft.minimum)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Finish week plan" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save week plan" }));
+    expect(await screen.findByText("Update the daemon.")).toBeTruthy();
+    expect(screen.getByText(draft.minimum)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save week plan" }));
+    expect(await screen.findByText("Verify balances.")).toBeTruthy();
+    expect(saveWeekPlan).toHaveBeenLastCalledWith(week, {
+      ...draft,
+      lifeCategories: [{ id: "rest", name: "Rest", intent: "" }],
+    });
   });
 
   it("lets an edit return to the saved week plan and resume its draft after reopening", async () => {
