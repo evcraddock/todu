@@ -135,6 +135,10 @@ export type WeeklyRating = (typeof WEEKLY_RATINGS)[number];
 export interface WeekReviewReport {
   overview: string;
   journal: string;
+  /** Absent on earlier reports and when no weekly plan was available. */
+  focusAlignment?: string;
+  /** Absent on reports written before weekly review v2. */
+  lookingAhead?: string;
   categories: { id: string; name: string; rating: WeeklyRating; summary: string }[];
   projects: { id: string; name: string; summary: string; taskCount: number; taskIds: string[] }[];
   modelId: string;

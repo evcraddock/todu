@@ -158,6 +158,8 @@ function isWeekReview(input: unknown): input is WeekReviewReport {
     !isRecord(input) ||
     !nonEmpty(input.overview) ||
     typeof input.journal !== "string" ||
+    (input.focusAlignment !== undefined && !nonEmpty(input.focusAlignment)) ||
+    (input.lookingAhead !== undefined && !nonEmpty(input.lookingAhead)) ||
     !nonEmpty(input.modelId) ||
     !nonEmpty(input.generatedAt) ||
     !Array.isArray(input.categories) ||

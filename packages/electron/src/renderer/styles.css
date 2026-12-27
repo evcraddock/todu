@@ -3905,3 +3905,10 @@ button.detail-description {
 
 .weekly-choice { display: block; margin-block: 6px; }
 .weekly-workflow details { margin-block: 12px; }
+.weekly-report { max-width: 84ch; overflow-wrap: anywhere; }
+.weekly-report h4 { margin: 24px 0 8px; font-size: 17px; }
+.weekly-report h5 { margin: 0; font-size: 15px; }
+.weekly-report section { margin: 16px 0; }
+.weekly-report .btn { margin-top: 0; }
+.weekly-report .tiptap { padding: 0; line-height: 1.55; }
+.weekly-report .tiptap > :last-child { margin-bottom: 0; }

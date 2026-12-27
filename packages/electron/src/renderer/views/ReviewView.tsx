@@ -1643,6 +1643,7 @@ export function ReviewView({
           onShowPlanningAssistant={onShowPlanningAssistant}
           onHideWeeklyPlanAgent={onHideWeeklyPlanAgent}
           onGoalStepChange={onGoalStepChange}
+          onOpenProject={onOpenProject}
           onViewTasks={onViewTasks}
         />
       )}

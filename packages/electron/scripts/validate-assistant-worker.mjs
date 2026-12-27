@@ -49,7 +49,8 @@ async function runReview(root, fixture, execPath, evidence) {
     overview: "Fixture review",
     categories: [],
     projects: [],
-    journal: "",
+    journal: "No entries.",
+    lookingAhead: "Check the next week.",
   });
   fake.setResponses([fauxAssistantMessage(markdown)]);
   const child = fork(path.join(root, "worker.mjs"), [], {
@@ -108,6 +109,7 @@ async function runReview(root, fixture, execPath, evidence) {
     assert.equal(reply.type, "response", reply.error);
     assert.equal(reply.id, "review");
     assert.equal(reply.result?.markdown, markdown, reply.error);
+    assert.equal(reply.result.promptVersion, "weekly-review-v2");
     child.send({ type: "request", id: "close", method: "close", params: {} });
     const done = await receive();
     assert.equal(done.id, "close");

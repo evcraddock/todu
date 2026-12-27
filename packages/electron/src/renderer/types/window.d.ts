@@ -283,6 +283,7 @@ export interface ToduApi {
     generateWeekReview(
       period: string,
       categories: import("@todu/core").LifeCategory[],
+      regenerate?: boolean,
     ): Promise<import("@todu/core").WeekReviewReport>;
 
     readWorkspace?(key: string): unknown;
