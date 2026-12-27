@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-27
+
+### Fixed
+
+- Weekly planning now excludes completed and canceled tasks from Scheduled work, Due and overdue, project suggestions, and planning assistant prompts. Open carryovers still appear. No task dates or statuses are changed (#612).
+
 ## [0.28.0] - 2026-12-27
 
 ### Added
