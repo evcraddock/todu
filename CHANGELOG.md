@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Includes the assistant dependencies and cold-start review fixes from 0.27.2, which was not published on GitHub. The installer now checks that the packaged assistant can generate a first review (#609).
+- Includes the assistant dependencies and cold-start review fixes from 0.27.2, which was not published on GitHub. Release validation now checks that the packaged assistant can generate a first review (#609).
 
 ## [0.27.2] - 2026-12-27
 
