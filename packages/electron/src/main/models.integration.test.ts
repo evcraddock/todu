@@ -141,7 +141,7 @@ describe("Pi Durable worker integration", () => {
     expect(send).toHaveBeenCalled();
   });
 
-  it("runs a weekly review using all configured categories and saves it once", async () => {
+  it.each([true, false])("saves a first weekly review once (has plans: %s)", async (hasPlans) => {
     const faux = fauxProvider({ provider: "desktop-week-review", tokensPerSecond: Infinity });
     const model = faux.getModel();
     models.setProvider(faux.provider);
@@ -159,26 +159,32 @@ describe("Pi Durable worker integration", () => {
       saved = value;
       return ok(null);
     });
+    const getWeekEvidence = vi.fn(async () =>
+      ok({ completedTasks: [], canceledTasks: [], scheduledTasks: [], journal: [], habits: [] }),
+    );
     setupAgent(
       {
         planning: {
           getWeekReview: async () => ok(saved),
-          getWeekPlan: async () => ok({ minimum: "Record a song", focusProjects: [], taskIds: [] }),
+          getWeekPlan: async () =>
+            ok(hasPlans ? { minimum: "Record a song", focusProjects: [], taskIds: [] } : null),
           getQuarter: async () =>
-            ok({
-              goals: [
-                { id: "music", name: "Music", outcome: "Record a song", success: "One rough take" },
-              ],
-              focusProjects: [],
-            }),
-          getWeekEvidence: async () =>
-            ok({
-              completedTasks: [],
-              canceledTasks: [],
-              scheduledTasks: [],
-              journal: [],
-              habits: [],
-            }),
+            ok(
+              hasPlans
+                ? {
+                    goals: [
+                      {
+                        id: "music",
+                        name: "Music",
+                        outcome: "Record a song",
+                        success: "One rough take",
+                      },
+                    ],
+                    focusProjects: [],
+                  }
+                : null,
+            ),
+          getWeekEvidence,
           saveWeekReview: save,
         },
       } as unknown as Todu,
@@ -202,11 +208,12 @@ describe("Pi Durable worker integration", () => {
     const result = await generate?.(null, "2026-12-13", categories);
     expect(result).toMatchObject({
       categories: [
-        { id: "music", rating: "On track" },
+        { id: "music", rating: hasPlans ? "On track" : "No quarterly goal set" },
         { id: "family", rating: "No quarterly goal set" },
       ],
     });
     expect(await generate?.(null, "2026-12-13", categories)).toEqual(result);
+    expect(getWeekEvidence).toHaveBeenCalledOnce();
     expect(save).toHaveBeenCalledOnce();
   });
 

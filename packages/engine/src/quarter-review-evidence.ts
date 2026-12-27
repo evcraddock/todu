@@ -1,18 +1,14 @@
-import { getHistory, view } from "@automerge/automerge/slim";
-import type { DocHandle, DocumentId, Repo } from "@automerge/automerge-repo/slim";
 import {
-  type CatalogDocument,
   dateToTimezoneISO,
   type HabitHistoryEntry,
   type Note,
   type Result,
   type Task,
-  type TaskListDocument,
 } from "@todu/core";
 import type { Todu } from "./todu.js";
 
 function read<T>(result: Result<T>): T {
-  if (!result.ok) throw new Error("Could not load quarter evidence.");
+  if (!result.ok) throw new Error("Could not load review evidence.");
   return result.value;
 }
 
@@ -80,107 +76,57 @@ export function summarizeQuarterHabit(history: HabitHistoryEntry[], first: strin
   };
 }
 
-type EvidenceSources = Pick<Todu, "habit" | "note" | "task">;
-
-export function getQuarterEvidence(
-  catalog: DocHandle<CatalogDocument>,
-  repo: Repo,
-  todu: EvidenceSources,
-  period: string,
-  timezone: string,
-) {
-  return getPeriodEvidence(catalog, repo, todu, quarterBounds(period, timezone), false);
+export interface EvidenceSources {
+  project: Pick<Todu["project"], "list">;
+  habit: Pick<Todu["habit"], "list" | "history">;
+  note: Pick<Todu["note"], "list">;
+  task: Pick<Todu["task"], "list" | "get">;
 }
 
-export function getWeekEvidence(
-  catalog: DocHandle<CatalogDocument>,
-  repo: Repo,
-  todu: EvidenceSources,
-  period: string,
-  timezone: string,
-) {
-  return getPeriodEvidence(catalog, repo, todu, weekBounds(period, timezone), true);
+export function getQuarterEvidence(todu: EvidenceSources, period: string, timezone: string) {
+  return getPeriodEvidence(todu, quarterBounds(period, timezone), false);
+}
+
+export function getWeekEvidence(todu: EvidenceSources, period: string, timezone: string) {
+  return getPeriodEvidence(todu, weekBounds(period, timezone), true);
 }
 
 async function getPeriodEvidence(
-  catalog: DocHandle<CatalogDocument>,
-  repo: Repo,
   todu: EvidenceSources,
   bounds: ReturnType<typeof quarterBounds>,
   weekly: boolean,
 ) {
   const timezone = bounds.timezone;
   const inRange = (date: string) => date >= bounds.start && date < bounds.end;
-  const catalogData = catalog.doc();
-  const projects = new Map(catalogData.projects.map((p) => [p.id, p.name]));
-  // The most recent edit is not the completion date. Inspect the status transitions instead.
-  const historyByTask = new Map<string, Array<{ task: Task; inserted: boolean }>>();
-  const canceledByTask = new Map<string, Array<{ task: Task; inserted: boolean }>>();
-  const tasksAtWeekEnd = new Map<string, Task>();
-  const titles = new Map<string, string>();
-  for (const id of Object.values(catalogData.taskListDocIds)) {
-    const handle = await repo.find<TaskListDocument>(id as DocumentId);
-    const doc = handle.doc();
-    for (const task of doc.tasks) titles.set(task.id, task.title);
-    for (const entry of getHistory(doc)) {
-      const change = entry.change;
-      const statusChanged = change.ops.some((op) => op.key === "status");
-      if (!weekly && !statusChanged) continue;
-      const before = statusChanged
-        ? new Map((view(doc, change.deps).tasks ?? []).map((task) => [task.id, task.status]))
-        : new Map();
-      for (const task of view(doc, [change.hash]).tasks ?? []) {
-        const prior = tasksAtWeekEnd.get(task.id);
-        if (
-          weekly &&
-          task.updatedAt < bounds.end &&
-          (!prior || prior.updatedAt <= task.updatedAt)
-        ) {
-          tasksAtWeekEnd.set(task.id, task);
-        }
-        if (!statusChanged || before.get(task.id) === task.status) continue;
-        const map =
-          task.status === "done"
-            ? historyByTask
-            : weekly && task.status === "canceled"
-              ? canceledByTask
-              : undefined;
-        if (!map) continue;
-        const list = map.get(task.id) ?? [];
-        list.push({ task, inserted: !before.has(task.id) });
-        map.set(task.id, list);
-      }
-    }
-  }
-  const transitionsInRange = (history: typeof historyByTask) =>
-    Array.from(history.values()).flatMap((events) => {
-      events.sort((a, b) => a.task.updatedAt.localeCompare(b.task.updatedAt));
-      // A copied task does not enter its status again when it moves projects.
-      const first = events[0];
-      const matching = events
-        .filter((event) => (!event.inserted || event === first) && inRange(event.task.updatedAt))
-        .at(-1);
-      return matching ? [matching.task] : [];
-    });
-  const completed = transitionsInRange(historyByTask);
+  const projects = read(await todu.project.list());
+  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+  // One list supplies comment titles, scheduled work, and estimated outcomes.
+  // Current status and last edit time cannot establish a historical transition.
+  const tasks = read(await todu.task.list());
+  const titles = new Map<string, string>(tasks.map((task) => [task.id, task.title]));
+  const completed = tasks.filter((task) => task.status === "done" && inRange(task.updatedAt));
   const summarizeTask = (task: Task) => ({
     source: task.id,
     title: task.title,
     projectId: task.projectId,
-    project: projects.get(task.projectId) ?? null,
+    project: projectNames.get(task.projectId) ?? null,
     scheduledDate: task.scheduledDate ?? null,
     recurringTemplateId: task.templateId ?? null,
   });
-  const canceledTasks = transitionsInRange(canceledByTask).map((task) => ({
-    ...summarizeTask(task),
-    canceledAt: task.updatedAt,
-  }));
-  const scheduledTasks = [...tasksAtWeekEnd.values()]
-    .filter(
-      ({ scheduledDate }) =>
-        scheduledDate && scheduledDate >= bounds.first && scheduledDate <= bounds.last,
-    )
-    .map((task) => ({ ...summarizeTask(task), statusAtWeekEnd: task.status }));
+  const canceledTasks = tasks
+    .filter((task) => task.status === "canceled" && inRange(task.updatedAt))
+    .map((task) => ({
+      ...summarizeTask(task),
+      canceledAt: task.updatedAt,
+    }));
+  const scheduledTasks = weekly
+    ? tasks
+        .filter(
+          ({ scheduledDate }) =>
+            scheduledDate && scheduledDate >= bounds.first && scheduledDate <= bounds.last,
+        )
+        .map((task) => ({ ...summarizeTask(task), currentStatus: task.status }))
+    : [];
 
   let omittedUnapprovedNotes = 0;
   function evidenceNotes(notes: Note[]) {
@@ -204,7 +150,7 @@ async function getPeriodEvidence(
   const completedTasks = [];
   for (const task of completed) {
     const detail = await todu.task.get(task.id);
-    // A removed task may still have a recorded completion in its project's history.
+    // A task can be removed between listing it and loading its details.
     let description: string | null = null;
     if (detail.ok) {
       if (detail.value.descriptionApproval?.state === "pendingApproval") {
@@ -238,7 +184,7 @@ async function getPeriodEvidence(
     1,
     Math.ceil((Date.now() - Date.parse(bounds.start)) / 86_400_000) + 3,
   );
-  for (const habit of catalogData.habits) {
+  for (const habit of read(await todu.habit.list())) {
     if (habit.startDate > bounds.last || (habit.endDate && habit.endDate < bounds.first)) continue;
     const history = read(await todu.habit.history(habit.id, historyDays));
     habits.push({
@@ -261,7 +207,7 @@ async function getPeriodEvidence(
     taskComments,
     journal,
     habits,
-    newProjects: catalogData.projects
+    newProjects: projects
       .filter((project) => inRange(project.createdAt))
       .map((project) => ({
         source: project.id,
@@ -272,7 +218,10 @@ async function getPeriodEvidence(
     evidenceLimits: [
       "Habit opportunities use each habit’s recorded schedule, not a reconstruction of past schedule changes or pauses.",
       "Standalone journal entries are period context, not necessarily linked to a task.",
-      "Deleted or unavailable project histories cannot be counted.",
+      "Completion and cancellation dates are estimates based on current status and last edit time. Later edits can move tasks between periods. Reopened or deleted tasks are not counted as outcomes.",
+      ...(weekly
+        ? ["Scheduled dates and task statuses are current, not snapshots of the end of the week."]
+        : []),
       ...(omittedUnapprovedDescriptions
         ? [`${omittedUnapprovedDescriptions} unapproved task descriptions were omitted.`]
         : []),

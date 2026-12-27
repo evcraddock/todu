@@ -176,7 +176,7 @@ describe("daemon vs engine parity", () => {
     ).toBeUndefined();
   });
 
-  it("collects the prior Sunday–Saturday week by actual task transitions and planned dates", async () => {
+  it("uses current schedules and estimates weekly outcomes from status and last edit time", async () => {
     const call = async (method: string, params: Record<string, unknown>) => {
       const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });
       expect(reply.error).toBeUndefined();
@@ -209,6 +209,11 @@ describe("daemon vs engine parity", () => {
       id: completed.id,
       input: { title: "Edited later", updatedAt: "2026-12-21T18:00:00Z" },
     });
+    const atStart = await seed("Completed at local midnight");
+    await call("task.update", {
+      id: atStart.id,
+      input: { status: "done", updatedAt: "2026-12-13T06:00:00Z" },
+    });
     const canceled = await seed("Canceled that week");
     await call("task.update", {
       id: canceled.id,
@@ -232,24 +237,25 @@ describe("daemon vs engine parity", () => {
       timezone: "America/Chicago",
     });
     expect(evidence.completedTasks).toEqual([
-      expect.objectContaining({ source: completed.id, title: "Completed that week" }),
+      expect.objectContaining({ source: atStart.id, completedAt: "2026-12-13T06:00:00.000Z" }),
     ]);
-    expect(evidence.canceledTasks).toEqual([expect.objectContaining({ source: canceled.id })]);
-    expect(evidence.scheduledTasks).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ source: completed.id, scheduledDate: "2026-12-13" }),
-        expect.objectContaining({
-          source: moved.id,
-          scheduledDate: "2026-12-19",
-          statusAtWeekEnd: "active",
-        }),
-      ]),
-    );
+    expect(evidence.canceledTasks).toEqual([
+      expect.objectContaining({ source: canceled.id, canceledAt: "2026-12-20T04:00:00.000Z" }),
+    ]);
+    expect(evidence.scheduledTasks).toEqual([
+      expect.objectContaining({
+        source: completed.id,
+        scheduledDate: "2026-12-13",
+        currentStatus: "done",
+        title: "Edited later",
+      }),
+    ]);
+    expect(evidence.evidenceLimits).toContainEqual(expect.stringContaining("estimates"));
     expect(evidence.journal).toEqual([expect.objectContaining({ content: "Weekly journal" })]);
     expect(evidence.habits).toEqual([]);
   });
 
-  it("collects dated quarter evidence without confusing completion with later edits", async () => {
+  it("moves estimated completions between quarters on later edits and honors backdating", async () => {
     const call = async (method: string, params: Record<string, unknown>) => {
       const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });
       expect(reply.error).toBeUndefined();
@@ -301,15 +307,22 @@ describe("daemon vs engine parity", () => {
         createdAt: "2027-01-01T05:59:00Z",
       },
     });
-    const result = await call("planning.getQuarterEvidence", {
-      period: "2026-Q4",
-      timezone: "America/Chicago",
-    });
+    const quarter = (period: string) =>
+      call("planning.getQuarterEvidence", {
+        period,
+        timezone: "America/Chicago",
+      });
+    expect((await quarter("2026-Q4")).completedTasks).toEqual([]);
+    expect((await quarter("2027-Q1")).completedTasks).toEqual([
+      expect.objectContaining({ source: a.id, completedAt: "2027-01-03T14:00:00.000Z" }),
+    ]);
+    await call("task.update", { id: a.id, input: { updatedAt: "2026-11-03T14:00:00Z" } });
+    const result = await quarter("2026-Q4");
     expect(result.counts).toEqual({ completedTasks: 1, completedRecurringOccurrences: 0 });
     expect(result.completedTasks).toEqual([
       expect.objectContaining({
         source: a.id,
-        title: "Q4 completion",
+        title: "Edited in January",
         description: "Put a draft in front of three readers.",
         completedAt: "2026-11-03T14:00:00.000Z",
       }),

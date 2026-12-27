@@ -699,7 +699,6 @@ export async function createTodu(
     planning: createPlanningNamespace(
       storage.catalog,
       () => storage.repo.flush([storage.catalog.documentId]),
-      storage.repo,
       () => todu,
     ),
     __internal: {
