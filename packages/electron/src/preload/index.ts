@@ -12,8 +12,8 @@ const api = {
     saveWeekPlan: (period: string, input: unknown) =>
       ipcRenderer.invoke("todu:planning:save-week-plan", period, input),
     getWeekReview: (period: string) => ipcRenderer.invoke("todu:planning:get-week-review", period),
-    generateWeekReview: (period: string, categories: unknown) =>
-      ipcRenderer.invoke("todu:planning:generate-week-review", period, categories),
+    generateWeekReview: (period: string, categories: unknown, regenerate = false) =>
+      ipcRenderer.invoke("todu:planning:generate-week-review", period, categories, regenerate),
 
     readWorkspace: (key: string) => ipcRenderer.sendSync("todu:planning:read-workspace", key),
     writeWorkspace: (key: string, value: unknown) =>

@@ -11,7 +11,6 @@ import {
   parseLifeCategories,
   type QuarterGoalChatReply,
   type QuarterReviewAnalysis,
-  WEEKLY_RATINGS,
   type WeeklyPlanAdjustment,
   type WeekReviewReport,
 } from "@todu/core";
@@ -24,6 +23,7 @@ import { models } from "./models.js";
 import { loadOAuthCredentials, OAUTH_PROVIDER_ALIASES } from "./oauth.js";
 import { loadSettings } from "./settings.js";
 import { createToduTools } from "./tools.js";
+import { parseWeeklyReview, weeklyReviewInput } from "./weekly-review.js";
 
 // ============================================================================
 // System Prompt
@@ -348,7 +348,7 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
   const activeWeekReviews = new Map<string, Promise<WeekReviewReport>>();
   ipcMain.handle(
     "todu:planning:generate-week-review",
-    async (_event, period: string, requestedCategories: unknown) => {
+    async (_event, period: string, requestedCategories: unknown, regenerate = false) => {
       const categories = parseLifeCategories(requestedCategories);
       const sunday =
         typeof period === "string" && /^\d{4}-\d{2}-\d{2}$/.test(period)
@@ -370,7 +370,7 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
         const quarterKey = `${sunday.getUTCFullYear()}-Q${Math.floor(sunday.getUTCMonth() / 3) + 1}`;
         const saved = await todu.planning.getWeekReview(period);
         if (!saved.ok) throw new Error("Could not load the saved weekly review.");
-        if (saved.value) return saved.value;
+        if (saved.value && regenerate !== true) return saved.value;
         const [plan, quarter, evidence] = await Promise.all([
           todu.planning.getWeekPlan(period),
           todu.planning.getQuarter(quarterKey),
@@ -394,50 +394,14 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
             /* This week can be reviewed without a saved plan. */
           }
         }
-        const facts = evidence.value;
-        const projectTasks = [
-          ...facts.completedTasks,
-          ...facts.canceledTasks,
-          ...facts.scheduledTasks,
-        ];
-        const focus = [...(plan.value?.focusProjects ?? [])];
-        if (!plan.value && previewMarkdown) {
-          const section =
-            /^## Focus[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(previewMarkdown)?.[1] ?? "";
-          const slug = (name: string) =>
-            name
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, "-")
-              .replace(/^-|-$/g, "");
-          const tokens = new Set(
-            [...section.matchAll(/`([^`]+)`/g)].map((match) => slug(match[1])),
-          );
-          const available = await todu.project.list();
-          if (available.ok) {
-            for (const project of available.value) {
-              if (tokens.has(slug(project.name)))
-                focus.push({ id: project.id, name: project.name });
-            }
-          }
-        }
-        const projects = focus.map((project) => {
-          const taskIds = [
-            ...new Set<string>(
-              projectTasks
-                .filter((task) => task.projectId === project.id)
-                .map((task) => task.source),
-            ),
-          ];
-          return { ...project, taskIds, taskCount: taskIds.length };
-        });
-        const sourcePlan = plan.value ?? previewMarkdown ?? null;
-        const content = JSON.stringify({
-          originalPlan: sourcePlan,
-          quarterlyPlan: quarter.value,
+        const input = await weeklyReviewInput(
+          todu,
+          evidence.value,
+          plan.value ?? previewMarkdown ?? null,
+          quarter.value,
           categories,
-          projects,
-          evidence: facts,
-        });
+        );
+        const content = JSON.stringify(input);
         if (Buffer.byteLength(content, "utf8") > Math.min(256_000, selected.contextWindow * 2))
           throw new Error(
             "This week has more evidence than the selected model can review in one request.",
@@ -449,40 +413,7 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
           requestId: randomUUID(),
           content,
         });
-        const raw = JSON.parse(markdown.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ""));
-        if (typeof raw.overview !== "string" || !raw.overview.trim())
-          throw new Error("The model did not return a usable weekly review.");
-        const categoryRows: { id: string; rating?: unknown; summary?: unknown }[] = Array.isArray(
-          raw.categories,
-        )
-          ? raw.categories.filter((row: unknown) => row && typeof row === "object")
-          : [];
-        const projectRows: { id: string; summary?: unknown }[] = Array.isArray(raw.projects)
-          ? raw.projects.filter((row: unknown) => row && typeof row === "object")
-          : [];
-        const report: WeekReviewReport = {
-          overview: raw.overview,
-          journal: typeof raw.journal === "string" ? raw.journal : "",
-          categories: categories.map(({ id, name }) => {
-            const row = categoryRows.find((value) => value.id === id);
-            const goalExists = quarter.value?.goals.some((goal) => goal.id === id);
-            return {
-              id,
-              name,
-              rating: goalExists
-                ? (WEEKLY_RATINGS.find((rating) => rating === row?.rating) ??
-                  "Insufficient evidence")
-                : "No quarterly goal set",
-              summary: typeof row?.summary === "string" ? row.summary : "",
-            };
-          }),
-          projects: projects.map((project) => {
-            const summary = projectRows.find((row) => row.id === project.id)?.summary;
-            return { ...project, summary: typeof summary === "string" ? summary : "" };
-          }),
-          modelId: selected.id,
-          generatedAt: new Date().toISOString(),
-        };
+        const report = parseWeeklyReview(markdown, input, selected.id);
         if (!(await todu.planning.saveWeekReview(period, report)).ok)
           throw new Error("Could not save the weekly review.");
         return report;

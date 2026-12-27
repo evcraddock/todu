@@ -8,6 +8,14 @@ Weekly and quarterly reviews use Todu's public task, project, note, and habit me
 - Weekly scheduled work uses the current `scheduledDate` and `currentStatus`. Rescheduling a task can change what appears in a newly generated review. These fields do not describe the task at week end. A saved weekly plan remains a separate record of intent.
 - Notes still use their creation dates. Pending imported notes and descriptions are omitted. Saved reviews are not regenerated when tasks change.
 
+## Desktop weekly retrospective
+
+The weekly review uses the plan for comparison, not as a project filter. The desktop supplements the period response with public task and project metadata, groups dated comments by task, and requests missing approved descriptions for commented tasks and in-progress reading. It passes only relevant records to the assistant. Task IDs are deduplicated within each project; scheduling or carrying a book in progress does not by itself imply progress. The completed **Weekly health review** task scheduled for the following Sunday (or the closing Saturday) can contribute approved comments outside the normal date range. No other following-week comments are requested. Habit streaks at generation time are labeled separately from check-ins during the reviewed week.
+
+Project Activity describes changes and links to projects and their evidence tasks. Life Categories interprets those changes for each configured area, separately from any quarterly goal rating. Focus Alignment requires a weekly plan; the other sections, including Looking Ahead, work without one.
+
+Opening a report reads the saved version, including older reports without the new sections. **Regenerate review** asks for confirmation and uses the current records and configured categories. The app validates the complete response before requesting a replacement. A failed generation leaves the saved review available.
+
 ## Storage audit for task-bda83438
 
 This is a source comparison, not a storage migration or a live recovery test. None of the following changes are needed for reviews.

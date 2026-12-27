@@ -14,6 +14,7 @@ import { FocusProjectPicker } from "./FocusProjectPicker.js";
 import { GoalPlanningChat } from "./GoalPlanningChat.js";
 import { MarkdownEditor } from "./MarkdownEditor.js";
 import { PlanReviewTabs } from "./PlanReviewTabs.js";
+import { WeeklyReviewReport } from "./WeeklyReviewReport.js";
 
 const blankPlan: WeekPlanInput = { minimum: "", focusProjects: [], taskIds: [] };
 function quarterForWeek(weekStart: string) {
@@ -72,6 +73,7 @@ export function WeeklyWorkflow({
   onShowPlanningAssistant,
   onHideWeeklyPlanAgent,
   onGoalStepChange,
+  onOpenProject,
   onViewTasks,
 }: {
   weekStart: string;
@@ -81,6 +83,7 @@ export function WeeklyWorkflow({
   onShowPlanningAssistant?: () => void;
   onHideWeeklyPlanAgent?: () => void;
   onGoalStepChange?: (active: boolean) => void;
+  onOpenProject?: (id: string) => void;
   onViewTasks?: (scope: ReviewTaskScope) => void;
 }) {
   const minimumEditor = useRef<HTMLDivElement>(null);
@@ -194,16 +197,20 @@ export function WeeklyWorkflow({
     };
   }, [weekStart]);
 
-  async function runPriorReview() {
-    setPage("prior");
+  async function runReview(regenerate = false) {
+    const pastWeek = regenerate && screen === "review";
+    const target = pastWeek ? weekStart : previous;
+    if (!pastWeek) setPage("prior");
     setError("");
     setBusy(true);
     try {
       const api = window.todu.planning;
-      const stored = await api.getWeekReview(previous);
-      if (!stored.ok) throw new Error("Couldn’t load the weekly review.");
-      const report = stored.value ?? (await api.generateWeekReview(previous, readLifeCategories()));
-      setPrior(report);
+      const stored = regenerate ? null : await api.getWeekReview(target);
+      if (stored && !stored.ok) throw new Error("Couldn’t load the weekly review.");
+      const report =
+        stored?.value ?? (await api.generateWeekReview(target, readLifeCategories(), regenerate));
+      if (pastWeek) setReview(report);
+      else setPrior(report);
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -491,11 +498,7 @@ export function WeeklyWorkflow({
                   {pausedAt ? "Resume editing" : "Edit week plan"}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void runPriorReview()}
-                >
+                <button type="button" className="btn btn-primary" onClick={() => void runReview()}>
                   Start planning
                 </button>
               )}
@@ -512,66 +515,23 @@ export function WeeklyWorkflow({
             </p>
           )}
           {assessment && (
-            <>
-              <h4>Week against the plan</h4>
-              <MarkdownEditor value={assessment.overview} editable={false} />
-              <h4>Journal highlights</h4>
-              <MarkdownEditor
-                value={assessment.journal || "No journal highlights recorded."}
-                editable={false}
-              />
-              <h4>Life categories</h4>
-              <div className="quarter-plan-grid">
-                {assessment.categories.map((category) => (
-                  <article className="quarter-plan-card" key={category.id}>
-                    <h5>{category.name}</h5>
-                    <strong>{category.rating}</strong>
-                    {category.summary && (
-                      <MarkdownEditor value={category.summary} editable={false} />
-                    )}
-                  </article>
-                ))}
-              </div>
-              {assessment.projects.length > 0 && (
-                <>
-                  <h4>Focus Projects</h4>
-                  <div className="quarter-plan-grid">
-                    {assessment.projects.map((project) => (
-                      <article className="quarter-plan-card" key={project.id}>
-                        <h5>{project.name}</h5>
-                        <MarkdownEditor value={project.summary} editable={false} />
-                        {project.taskCount > 0 && onViewTasks && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() =>
-                              onViewTasks({
-                                projectId: project.id,
-                                projectName: project.name,
-                                periodLabel: `${reportWeek} through ${dayAt(reportWeek, 6)}`,
-                                weekStart: reportWeek,
-                                weekEnd: dayAt(reportWeek, 6),
-                                taskIds: project.taskIds,
-                              })
-                            }
-                          >
-                            View tasks ({project.taskCount})
-                          </button>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                </>
-              )}
-            </>
+            <WeeklyReviewReport
+              report={assessment}
+              weekStart={reportWeek}
+              weekEnd={dayAt(reportWeek, 6)}
+              busy={busy}
+              onRegenerate={() => void runReview(true)}
+              onOpenProject={onOpenProject}
+              onViewTasks={onViewTasks}
+            />
           )}
           {!busy && screen === "prior" && (
             <div className="quarter-suggestion-actions">
-              {error && (
+              {error && !assessment && (
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => void runPriorReview()}
+                  onClick={() => void runReview()}
                 >
                   Retry review
                 </button>

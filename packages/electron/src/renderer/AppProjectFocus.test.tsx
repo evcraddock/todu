@@ -464,6 +464,74 @@ describe("Planning navigation", () => {
     expect(newWeek - oldWeek).toBe(7 * 86_400_000);
   });
 
+  it("keeps the prior review until explicit regeneration succeeds and exposes project links", async () => {
+    const previous = {
+      overview: "Saved perspective.",
+      journal: "A good day.",
+      projects: [],
+      categories: [
+        { id: "time", name: "My time", rating: "No quarterly goal set", summary: "Time together." },
+      ],
+    };
+    const generateWeekReview = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Model unavailable"))
+      .mockResolvedValueOnce({
+        ...previous,
+        overview: "A fresh perspective.",
+        lookingAhead: "Schedule a call.",
+        projects: [
+          {
+            id: "side",
+            name: "Side project",
+            taskCount: 1,
+            taskIds: ["demo"],
+            summary: "Tested a demo.",
+          },
+        ],
+      });
+    Object.assign(window.todu.planning, {
+      getWeekPlan: vi.fn().mockResolvedValue({ ok: true, value: null }),
+      getWeekReview: vi.fn().mockResolvedValue({ ok: true, value: previous }),
+      generateWeekReview,
+    });
+    Object.assign(window.todu, {
+      task: { list: vi.fn().mockResolvedValue({ ok: true, value: [] }) },
+    });
+    render(<App />);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Plan");
+    fireEvent.click(await screen.findByRole("button", { name: "Previous week" }));
+    const tabs = await screen.findByRole("group", { name: "Week view" });
+    fireEvent.click(within(tabs).getByRole("button", { name: "Review" }));
+    expect(await screen.findByText("Saved perspective.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Life Categories" })).toBeTruthy();
+    expect(screen.getByText("Time together.")).toBeTruthy();
+    expect(screen.queryByText("No quarterly goal set")).toBeNull();
+    click("Regenerate review");
+    click("Cancel");
+    expect(generateWeekReview).not.toHaveBeenCalled();
+    click("Regenerate review");
+    click("Regenerate");
+    expect(await screen.findByText("Model unavailable")).toBeTruthy();
+    expect(screen.getByText("Saved perspective.")).toBeTruthy();
+    click("Regenerate review");
+    click("Regenerate");
+    expect(await screen.findByText("A fresh perspective.")).toBeTruthy();
+    expect(screen.getByText("Schedule a call.")).toBeTruthy();
+    expect(screen.queryByText("Focus Alignment")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "View 1 review tasks for Side project" }),
+    ).toBeTruthy();
+    expect(generateWeekReview).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(Array),
+      true,
+    );
+    click("Side project");
+    expect(await screen.findByText("Project detail: side")).toBeTruthy();
+  });
+
   it("lets an edit return to the saved week plan and resume its draft after reopening", async () => {
     const saveWeekPlan = vi.fn();
     Object.assign(window.todu.planning, {

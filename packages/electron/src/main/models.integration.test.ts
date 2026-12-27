@@ -160,10 +160,26 @@ describe("Pi Durable worker integration", () => {
       return ok(null);
     });
     const getWeekEvidence = vi.fn(async () =>
-      ok({ completedTasks: [], canceledTasks: [], scheduledTasks: [], journal: [], habits: [] }),
+      ok({
+        bounds: { last: "2026-12-19" },
+        completedTasks: [],
+        canceledTasks: [],
+        scheduledTasks: [],
+        journal: [],
+        habits: [],
+        newProjects: [],
+        taskComments: [{ taskId: "demo", content: "Recorded a demo." }],
+      }),
     );
     setupAgent(
       {
+        task: {
+          list: async () =>
+            ok([{ id: "demo", title: "Demo", projectId: "sound", status: "active", labels: [] }]),
+          get: async () => ok({ description: "A demo for rehearsal." }),
+        },
+        project: { list: async () => ok([{ id: "sound", name: "Sound" }]) },
+        habit: { list: async () => ok([]) },
         planning: {
           getWeekReview: async () => ok(saved),
           getWeekPlan: async () =>
@@ -190,15 +206,21 @@ describe("Pi Durable worker integration", () => {
       } as unknown as Todu,
       { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow,
     );
+    const response = {
+      overview: "Time to practice.",
+      journal: "A quiet week.",
+      categories: [
+        { id: "music", rating: "On track", summary: "A rough take." },
+        { id: "family", summary: "Dinner together." },
+      ],
+      projects: [{ id: "sound", summary: "Recorded a demo." }],
+      focusAlignment: hasPlans ? "Met the minimum." : null,
+      lookingAhead: "Listen to the take.",
+    };
     faux.setResponses([
-      fauxAssistantMessage(
-        JSON.stringify({
-          overview: "Compared with the weekly plan.",
-          journal: "",
-          categories: [{ id: "music", rating: "On track", summary: "A rough take." }],
-          projects: [],
-        }),
-      ),
+      fauxAssistantMessage(JSON.stringify(response)),
+      fauxAssistantMessage(JSON.stringify({ ...response, categories: [] })),
+      fauxAssistantMessage(JSON.stringify({ ...response, overview: "New perspective." })),
     ]);
     const generate = desktop.handlers.get("todu:planning:generate-week-review");
     const categories = [
@@ -207,6 +229,8 @@ describe("Pi Durable worker integration", () => {
     ];
     const result = await generate?.(null, "2026-12-13", categories);
     expect(result).toMatchObject({
+      projects: [{ id: "sound", name: "Sound", taskIds: ["demo"], taskCount: 1 }],
+      lookingAhead: "Listen to the take.",
       categories: [
         { id: "music", rating: hasPlans ? "On track" : "No quarterly goal set" },
         { id: "family", rating: "No quarterly goal set" },
@@ -215,6 +239,15 @@ describe("Pi Durable worker integration", () => {
     expect(await generate?.(null, "2026-12-13", categories)).toEqual(result);
     expect(getWeekEvidence).toHaveBeenCalledOnce();
     expect(save).toHaveBeenCalledOnce();
+    if (hasPlans) expect(result).toHaveProperty("focusAlignment", "Met the minimum.");
+    else expect(result).not.toHaveProperty("focusAlignment");
+    await expect(generate?.(null, "2026-12-13", categories, true)).rejects.toThrow("sections");
+    expect(save).toHaveBeenCalledOnce();
+    expect(await generate?.(null, "2026-12-13", categories)).toEqual(result);
+    const refreshed = await generate?.(null, "2026-12-13", categories, true);
+    expect(refreshed).toHaveProperty("overview", "New perspective.");
+    expect(await generate?.(null, "2026-12-13", categories)).toEqual(refreshed);
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
   it("answers goal chat through Durable without changing the plan or main chat", async () => {

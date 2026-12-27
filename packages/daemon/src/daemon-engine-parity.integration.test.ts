@@ -253,6 +253,28 @@ describe("daemon vs engine parity", () => {
     expect(evidence.evidenceLimits).toContainEqual(expect.stringContaining("estimates"));
     expect(evidence.journal).toEqual([expect.objectContaining({ content: "Weekly journal" })]);
     expect(evidence.habits).toEqual([]);
+
+    const period = "2026-12-13";
+    const legacy = {
+      overview: "A first review",
+      journal: "",
+      projects: [],
+      categories: [],
+      modelId: "test",
+      generatedAt: "2026-12-20T10:00:00.000Z",
+    };
+    await call("planning.saveWeekReview", { period, input: legacy });
+    expect(await call("planning.getWeekReview", { period })).toEqual(legacy);
+    const report = { ...legacy, focusAlignment: "Met the minimum.", lookingAhead: "Follow up." };
+    await call("planning.saveWeekReview", { period, input: report });
+    expect(await call("planning.getWeekReview", { period })).toEqual(report);
+    const invalid = await sendRequest(runtime!.config().socketPath, {
+      id: "invalid-review",
+      method: "planning.saveWeekReview",
+      params: { period, input: { ...report, lookingAhead: 42 } },
+    });
+    expect(invalid.error).toBeDefined();
+    expect(await call("planning.getWeekReview", { period })).toEqual(report);
   });
 
   it("moves estimated completions between quarters on later edits and honors backdating", async () => {
