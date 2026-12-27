@@ -27,12 +27,19 @@ extraResources:
       - service.mjs
       - quarterly-review-prompt.mjs
       - prompts/*.md
-      - node_modules/**/*
+  # Builder skips a top-level node_modules when walking a resource directory.
+  - from: assistant-worker/node_modules
+    to: assistant-worker/node_modules
+    filter:
+      - "**/*"
+      - "!**/.bin{,/**/*}"
+      - "!**/.package-lock.json"
 
 extraMetadata:
   main: dist/main/index.js
 
 beforePack: ./scripts/macos-support.mjs
+afterPack: ./scripts/validate-assistant-worker.mjs
 
 # Linux
 linux:

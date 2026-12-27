@@ -137,7 +137,23 @@ async function invokeDaemonResult<T>(
   method: string,
   params: Record<string, unknown>,
 ): Promise<Result<T, ToduError>> {
-  const response = await daemon.request<T>(method, params);
+  const evidence =
+    method === "planning.getWeekEvidence" || method === "planning.getQuarterEvidence";
+  // A cold catalog can take longer than both the desktop and daemon defaults.
+  // Only repeat a read if the daemon's shorter deadline expired, never generation or a save.
+  const timeoutMs = 60_000;
+  let response = evidence
+    ? await daemon.request<T>(method, params, { timeoutMs })
+    : await daemon.request<T>(method, params);
+  if (
+    evidence &&
+    !response.ok &&
+    response.error.code === "TIMEOUT" &&
+    typeof response.error.details?.timeoutMs === "number" &&
+    response.error.details.timeoutMs < timeoutMs
+  ) {
+    response = await daemon.request<T>(method, params, { timeoutMs });
+  }
   if (response.ok) {
     return ok(response.value);
   }

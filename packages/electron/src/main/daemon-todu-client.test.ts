@@ -2,6 +2,51 @@ import { describe, expect, it, vi } from "vitest";
 import { createDaemonToduClient } from "./daemon-todu-client.js";
 
 describe("createDaemonToduClient", () => {
+  it.each([
+    ["getWeekEvidence", "2026-12-20"],
+    ["getQuarterEvidence", "2026-Q4"],
+  ] as const)(
+    "allows a cold %s read and recovers from a shorter daemon deadline",
+    async (method, period) => {
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { code: "TIMEOUT", details: { timeoutMs: 30_000 } },
+        })
+        .mockResolvedValueOnce({ ok: true, value: { completedTasks: [] } });
+      const client = createDaemonToduClient({ request });
+      expect(await client.planning[method](period, "UTC")).toEqual({
+        ok: true,
+        value: { completedTasks: [] },
+      });
+      const args = [`planning.${method}`, { period, timezone: "UTC" }, { timeoutMs: 60_000 }];
+      expect(request.mock.calls).toEqual([args, args]);
+    },
+  );
+
+  it("bounds evidence retries and never repeats a save or a full desktop timeout", async () => {
+    const timeout = (timeoutMs: number) => ({
+      ok: false,
+      error: { code: "TIMEOUT", message: "Deadline expired", details: { timeoutMs } },
+    });
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(timeout(60_000))
+      .mockResolvedValue(timeout(30_000));
+    const { planning } = createDaemonToduClient({ request });
+    expect((await planning.getWeekEvidence("2026-12-20", "UTC")).ok).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect((await planning.getWeekEvidence("2026-12-20", "UTC")).ok).toBe(false);
+    expect(request).toHaveBeenCalledTimes(3);
+    expect((await planning.saveWeekReview("2026-12-20", {})).ok).toBe(false);
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request).toHaveBeenLastCalledWith("planning.saveWeekReview", {
+      period: "2026-12-20",
+      input: {},
+    });
+  });
+
   it("routes actor methods to daemon RPC and preserves Result shape", async () => {
     const request = vi
       .fn()

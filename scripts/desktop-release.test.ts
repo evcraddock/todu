@@ -108,10 +108,15 @@ describe("desktop release metadata", () => {
           "worker.mjs",
           "quarterly-review-prompt.mjs",
           "prompts/*.md",
-          "node_modules/**/*",
         ]),
       },
+      {
+        from: "assistant-worker/node_modules",
+        to: "assistant-worker/node_modules",
+        filter: expect.arrayContaining(["**/*"]),
+      },
     ]);
+    expect(config.afterPack).toBe("./scripts/validate-assistant-worker.mjs");
     for (const platform of ["linux", "mac", "win"])
       expect(config[platform].extraResources).toBeUndefined();
     expect(config.deb.afterInstall).toBeUndefined();
@@ -386,6 +391,20 @@ describe("packaged desktop contents", () => {
 });
 
 describe("packaged desktop validation isolation", () => {
+  it("rejects a worker whose dependencies were omitted from the app", async () => {
+    const { validateAssistantWorker } = await import(
+      "../packages/electron/scripts/validate-assistant-worker.mjs"
+    );
+    const directory = releaseFixture();
+    const worker = path.join(directory, "assistant-worker");
+    mkdirSync(worker);
+    writeFileSync(
+      path.join(worker, "package.json"),
+      readFileSync(path.join(rootDir, "packages/electron/assistant-worker/package.json")),
+    );
+    await expect(validateAssistantWorker(directory)).rejects.toThrow(/node_modules/);
+  });
+
   it("waits beyond socket admission until the catalog is actually ready", async () => {
     const { waitForCatalog } = await import("../packages/electron/scripts/desktop-validation.mjs");
     let calls = 0;

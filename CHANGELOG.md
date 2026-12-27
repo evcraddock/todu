@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.2] - 2026-12-27
+
+### Fixed
+- Allow weekly and quarterly reviews to load activity on a cold daemon. Only evidence reads can retry once on a shorter daemon timeout; generation and saves are never retried.
+- Ship the desktop assistant's dependencies with the app so weekly reviews, quarterly reviews, and chat can start. Validate a synthetic weekly review in the packaged worker before producing installers.
+
 ## [0.27.1] - 2026-12-24
 
 ### Fixed
