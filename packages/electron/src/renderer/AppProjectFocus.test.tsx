@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { TaskFilter, TaskStatus } from "@todu/core/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.js";
 import { queryClient } from "./lib/query-client.js";
@@ -228,6 +229,7 @@ describe("Planning navigation", () => {
         .slice(0, 10);
     let task = {
       id: "task-triage",
+      status: "active" as const,
       title: "Send report",
       scheduledDate: date(1),
       dueDate: date(2),
@@ -236,9 +238,18 @@ describe("Planning navigation", () => {
       task = { ...task, scheduledDate: input.scheduledDate ?? "" };
       return { ok: true, value: task };
     });
-    Object.assign(window.todu, {
-      task: { list: vi.fn(async () => ({ ok: true, value: [task] })), update },
+    const list = vi.fn(async ({ status }: TaskFilter = {}) => {
+      const tasks = [
+        task,
+        { id: "started", title: "Draft slides", status: "inprogress", scheduledDate: date(-1) },
+        { id: "waiting", title: "Await feedback", status: "waiting", scheduledDate: date(3) },
+        { ...task, id: "done", title: "Old workout", status: "done", scheduledDate: date(-1) },
+        { ...task, id: "canceled", title: "Canceled meeting", status: "canceled" },
+      ] satisfies { id: string; title: string; status: TaskStatus; scheduledDate: string }[];
+      const allowed = Array.isArray(status) ? status : [status];
+      return { ok: true, value: tasks.filter((t) => !status || allowed.includes(t.status)) };
     });
+    Object.assign(window.todu, { task: { list, update } });
     vi.mocked(window.todu.project.list).mockResolvedValue({
       ok: true,
       value: [
@@ -281,6 +292,11 @@ describe("Planning navigation", () => {
     expect(
       await within(deadlines).findByText(new RegExp(`(?:Due|Overdue since) ${date(2)}`)),
     ).toBeTruthy();
+    expect(within(deadlines).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(scheduled).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(scheduled).getByText(/Draft slides · Carryover from/)).toBeTruthy();
+    expect(within(scheduled).getByText(/Await feedback · Scheduled/)).toBeTruthy();
+    expect(update).not.toHaveBeenCalled();
     expect(within(deadlines).queryByRole("button")).toBeNull();
     expect(within(deadlines).queryByLabelText(/schedule date/i)).toBeNull();
     fireEvent.click(
@@ -373,6 +389,11 @@ describe("Planning navigation", () => {
       reply: "Keep it tight.",
       goal: "Send the report before the deadline.",
     });
+    const commitments = [
+      expect.objectContaining({ title: "Send report", dueDate: date(2) }),
+      expect.objectContaining({ title: "Draft slides", scheduledDate: date(-1) }),
+      expect.objectContaining({ title: "Await feedback", scheduledDate: date(3) }),
+    ];
     fireEvent.click(screen.getByRole("button", { name: "Suggest a minimum" }));
     await waitFor(() =>
       expect(window.todu.planning.goalChat).toHaveBeenCalledWith(
@@ -381,7 +402,7 @@ describe("Planning navigation", () => {
           draft: "Send the report.",
           focusProjects: ["Weekly Project", "Second Project"],
           projectIntents: [{ name: "Weekly Project", intent: "Publish the test page." }],
-          commitments: [expect.objectContaining({ title: "Send report", dueDate: date(2) })],
+          commitments,
         }),
         expect.any(String),
       ),
@@ -422,6 +443,7 @@ describe("Planning navigation", () => {
           goals,
         }),
         draft: "Send the report before the deadline.",
+        commitments,
         projectIntents: [{ name: "Weekly Project", intent: "Publish the test page." }],
       }),
       expect.any(String),
