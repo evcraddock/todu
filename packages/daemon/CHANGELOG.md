@@ -1,5 +1,13 @@
 # @todu/daemon
 
+## 0.29.1
+
+### Patch Changes
+
+- Fix weekly and quarterly review timeouts by using current task status and last edit time instead of replaying document history.
+- Updated dependencies
+  - @todu/engine@0.25.1
+
 ## 0.29.0
 
 ### Minor Changes

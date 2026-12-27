@@ -1,5 +1,11 @@
 # @todu/recurring-worker
 
+## 0.2.3
+
+### Patch Changes
+
+- Require the updated Todu engine so new installations include the weekly and quarterly review timeout fix.
+
 ## 0.2.2
 
 ### Patch Changes
