@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { err, ok, type Result, type ToduError } from "@todu/core";
+import { err, ok, type Result, storageError, type ToduError } from "@todu/core";
 import { app, ipcMain } from "electron";
 import type { DaemonConnectionManager } from "./daemon-connection-manager.js";
 import { formatDaemonInvocationError, mapDaemonErrorToToduError } from "./daemon-error-mapping.js";
@@ -53,8 +53,22 @@ export function createDaemonIpcHandlers(
   return {
     "todu:planning:get-week-plan": (_event, period) =>
       invokeResult("planning.getWeekPlan", { period }),
-    "todu:planning:save-week-plan": (_event, period, input) =>
-      invokeResult("planning.saveWeekPlan", { period, input }),
+    "todu:planning:save-week-plan": async (_event, period, input) => {
+      if (!input || typeof input !== "object" || !("lifeCategories" in input)) {
+        return invokeResult("planning.saveWeekPlan", { period, input });
+      }
+      const method = "planning.saveWeekPlanWithCategories";
+      const result = await options.daemon.request<null>(method, { period, input });
+      if (result.ok) return ok(result.value);
+      if (result.error.code === "METHOD_NOT_FOUND") {
+        return err(
+          storageError(
+            "Update and restart the Todu daemon to save Life Categories. Your draft is still here.",
+          ),
+        );
+      }
+      return err(mapDaemonErrorToToduError(method, result.error));
+    },
     "todu:planning:get-week-review": (_event, period) =>
       invokeResult("planning.getWeekReview", { period }),
     "todu:planning:preview-plan": async () => {

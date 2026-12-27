@@ -176,6 +176,56 @@ describe("daemon vs engine parity", () => {
     ).toBeUndefined();
   });
 
+  it("persists weekly category intentions and rejects malformed replacements", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const period = "2026-12-27";
+    const call = (method: string, input?: unknown) =>
+      sendRequest(runtime!.config().socketPath, { id: method, method, params: { period, input } });
+    const plan = {
+      minimum: "See friends",
+      focusProjects: [],
+      taskIds: [],
+      lifeCategories: [
+        { id: "friends", name: "Community", intent: "Meet for lunch." },
+        { id: "rest", name: "Rest", intent: "" },
+      ],
+    };
+    const save = "planning.saveWeekPlanWithCategories";
+    expect((await call(save, plan)).result).toBeNull();
+    await runtime.stop();
+    runtime = createDaemonRuntime({ storagePath: daemonDir });
+    await runtime.start();
+    expect((await call("planning.getWeekPlan")).result).toEqual(plan);
+    const [first] = plan.lifeCategories;
+    for (const lifeCategories of [
+      null,
+      [first, first],
+      [{ ...first, intent: false }],
+      [{ ...first, intent: "x".repeat(8001) }],
+    ]) {
+      expect((await call(save, { ...plan, lifeCategories })).error).toBeTruthy();
+    }
+    expect((await call("planning.getWeekPlan")).result).toEqual(plan);
+  });
+
+  it("saves weekly intentions retained across multiple changes of all 24 categories", async () => {
+    const period = "2026-12-27";
+    const call = (method: string, input?: unknown) =>
+      sendRequest(runtime!.config().socketPath, { id: method, method, params: { period, input } });
+    const plan = {
+      minimum: "Keep the original commitments",
+      focusProjects: [],
+      taskIds: [],
+      lifeCategories: Array.from({ length: 72 }, (_, index) => ({
+        id: `area-${index}`,
+        name: `Area ${index % 24}`,
+        intent: index < 24 ? "" : `Remember intention ${index}`,
+      })),
+    };
+    expect((await call("planning.saveWeekPlanWithCategories", plan)).result).toBeNull();
+    expect((await call("planning.getWeekPlan")).result).toEqual(plan);
+  });
+
   it("uses current schedules and estimates weekly outcomes from status and last edit time", async () => {
     const call = async (method: string, params: Record<string, unknown>) => {
       const reply = await sendRequest(runtime!.config().socketPath, { id: method, method, params });

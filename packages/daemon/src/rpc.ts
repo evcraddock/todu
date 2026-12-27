@@ -59,6 +59,7 @@ export const CORE_DAEMON_NAMESPACE_METHODS = {
   planning: [
     "getWeekPlan",
     "saveWeekPlan",
+    "saveWeekPlanWithCategories",
     "getWeekReview",
     "saveWeekReview",
     "getWeekEvidence",

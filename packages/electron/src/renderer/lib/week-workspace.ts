@@ -1,5 +1,5 @@
 import type { WeeklyPlanAdjustment } from "@todu/core";
-import type { ProjectFilter, WeekPlanInput } from "@todu/core/browser";
+import type { LifeCategory, ProjectFilter, WeekPlanInput } from "@todu/core/browser";
 
 const prefix = "todu:week-workspace:v1:";
 
@@ -9,6 +9,7 @@ export type WeekWorkspace = {
   step: number;
   projectIntentsStep?: true;
   projectPages?: true;
+  categoryCount?: number;
   alignment?: { markdown: string; adjustments?: WeeklyPlanAdjustment[] };
   draft: WeekPlanInput;
   projectFilter: ProjectFilter;
@@ -46,7 +47,23 @@ function write(key: string, value: unknown) {
   }
 }
 
-export function readWeekWorkspace(week: string): WeekWorkspace | null {
+export function weekDraft(plan: WeekPlanInput, configured: LifeCategory[]) {
+  const saved = plan.lifeCategories ?? [];
+  const lifeCategories = configured.map(({ id, name }) => ({
+    id,
+    name,
+    intent: saved.find((category) => category.id === id)?.intent ?? "",
+  }));
+  // Keep written intentions even if a category was removed from Settings.
+  for (const category of saved) {
+    if (category.intent.trim() && !configured.some(({ id }) => id === category.id)) {
+      lifeCategories.push(category);
+    }
+  }
+  return { ...plan, lifeCategories };
+}
+
+export function readWeekWorkspace(week: string, configured: LifeCategory[]): WeekWorkspace | null {
   const value = read(week) as WeekWorkspace | null;
   if (
     !value ||
@@ -58,10 +75,27 @@ export function readWeekWorkspace(week: string): WeekWorkspace | null {
     !Array.isArray(value.draft.taskIds)
   )
     return null;
-  const last = value.draft.focusProjects.length + 2;
+  if (value.page === "review" || value.page === "prior") return value;
+  const draft = weekDraft(value.draft, configured);
+  const firstCategory = draft.focusProjects.length + 2;
   const oldMinimum =
     !value.projectPages && (value.step === 3 || (!value.projectIntentsStep && value.step === 2));
-  return { ...value, step: oldMinimum ? last : Math.min(value.step, last) };
+  const categoriesChanged =
+    configured.length !== value.categoryCount ||
+    configured.some(({ id, name }, index) => {
+      const original = value.draft.lifeCategories?.[index];
+      return original?.id !== id || original.name !== name;
+    });
+  // Older drafts reached the minimum or alignment without visiting any categories.
+  // Keep the minimum text, but revisit the missing steps before offering Save.
+  if (
+    oldMinimum ||
+    (categoriesChanged && (value.step >= firstCategory || value.page === "alignment"))
+  ) {
+    return { ...value, draft, page: "edit", step: firstCategory, alignment: undefined };
+  }
+  const last = firstCategory + configured.length;
+  return { ...value, draft, step: Math.min(value.step, last) };
 }
 
 export function writeWeekWorkspace(week: string, value: WeekWorkspace | null) {
