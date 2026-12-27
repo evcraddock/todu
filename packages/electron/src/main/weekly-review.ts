@@ -57,7 +57,6 @@ export async function weeklyReviewInput(
   const comments = new Map<string, typeof taskComments>();
   const unmatched = [];
   for (const note of taskComments) {
-    if (healthNotes.has(note.source)) continue;
     if (!note.taskId) {
       unmatched.push(note);
       continue;
@@ -123,25 +122,31 @@ export async function weeklyReviewInput(
       estimatedCompletedAt: done?.completedAt,
       estimatedCanceledAt: canceledAt,
       inProgressReading: reading || undefined,
-      comments: notes.map(({ source, date, content }) => ({ source, date, content })),
+      // Keep in-week attribution even when the assessment supplies the same text.
+      comments: notes
+        .filter((note) => !healthNotes.has(note.source))
+        .map(({ source, date, content }) => ({ source, date, content })),
     });
   }
-  const active = new Map(
-    read(await todu.habit.list({ paused: false })).map((habit) => [habit.id, habit]),
-  );
+  const currentHabits = new Map(read(await todu.habit.list()).map((habit) => [habit.id, habit]));
   const habitActivity = [];
   const asOf = new Date().toISOString();
   for (const { longestStreak, ...week } of habits) {
-    const habit = active.get(week.source);
-    if (!habit || habit.paused) continue;
-    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: habit.timezone }).format(
-      new Date(asOf),
-    );
-    const isActive = habit.startDate <= today && (!habit.endDate || habit.endDate >= today);
-    const streak = isActive ? read(await todu.habit.streak(habit.id)) : null;
+    const habit = currentHabits.get(week.source);
+    // A later pause must not erase the week's recorded check-ins.
+    let streak = null;
+    if (habit && !habit.paused) {
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: habit.timezone }).format(
+        new Date(asOf),
+      );
+      if (habit.startDate <= today && (!habit.endDate || habit.endDate >= today)) {
+        streak = read(await todu.habit.streak(habit.id));
+      }
+    }
     habitActivity.push({
       ...week,
-      project: names.get(habit.projectId),
+      project: habit && names.get(habit.projectId),
+      pausedAtReview: habit?.paused,
       longestStreakInWeek: longestStreak,
       streakAtReview: streak && { asOf, current: streak.current, longest: streak.longest },
     });

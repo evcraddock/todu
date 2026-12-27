@@ -58,7 +58,10 @@ function fixture() {
         content: `Work ${i}`,
       }),
     ),
-    habits: [{ source: "reading", longestStreak: 4 }, { source: "paused" }],
+    habits: [
+      { source: "reading", longestStreak: 4 },
+      { source: "paused", checkIns: 3, longestStreak: 2 },
+    ],
   } as unknown as Parameters<typeof weeklyReviewInput>[1];
   return { todu, evidence, tasks, listNotes, get, streak };
 }
@@ -120,9 +123,36 @@ describe("whole-week evidence", () => {
           longestStreakInWeek: 4,
           streakAtReview: { asOf: expect.any(String), current: 9, longest: 21 },
         },
+        {
+          source: "paused",
+          checkIns: 3,
+          longestStreakInWeek: 2,
+          pausedAtReview: true,
+          streakAtReview: null,
+        },
       ]);
     },
   );
+
+  it("keeps a Saturday comment's project link when its assessment finishes Sunday", async () => {
+    const { todu, tasks, evidence } = fixture();
+    Object.assign(tasks.at(-1) ?? {}, { projectId: "health" });
+    Object.assign(evidence.taskComments[0], {
+      source: "summary",
+      taskId: "assessment",
+      date: "2026-12-26T22:00:00Z",
+      content: "Weekly health trend",
+    });
+    const input = await weeklyReviewInput(todu, evidence, null, null, categories);
+    expect(input.projects).toContainEqual(
+      expect.objectContaining({
+        id: "health",
+        taskIds: ["assessment"],
+        taskCount: 1,
+      }),
+    );
+    expect(JSON.stringify(input).match(/Weekly health trend/g)).toHaveLength(1);
+  });
 
   it("does not borrow a previous or unfinished health assessment", async () => {
     const { todu, tasks, evidence, listNotes } = fixture();
