@@ -1,5 +1,13 @@
 # @todu/engine
 
+## 0.25.3
+
+### Patch Changes
+
+- Save weekly Life Category intentions with the week plan and support older plans without category notes.
+- Updated dependencies
+  - @todu/core@0.29.2
+
 ## 0.25.2
 
 ### Patch Changes

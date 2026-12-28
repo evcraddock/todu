@@ -1,5 +1,15 @@
 # @todu/cli
 
+## 0.25.6
+
+### Patch Changes
+
+- Require matching Todu dependencies for weekly plans with Life Category intentions.
+- Updated dependencies
+  - @todu/core@0.29.2
+  - @todu/daemon@0.29.3
+  - @todu/engine@0.25.3
+
 ## 0.25.5
 
 ### Patch Changes
