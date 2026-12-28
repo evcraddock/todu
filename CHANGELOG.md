@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-27
+
+### Fixed
+
+- Overview’s **Project Focus** now shows the current week’s saved Focus Projects in plan order, regardless of priority. The section is hidden when there’s no saved plan or no projects are selected (#616).
+
 ## [0.28.2] - 2026-12-27
 
 ### Fixed
