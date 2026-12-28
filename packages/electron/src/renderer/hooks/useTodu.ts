@@ -36,6 +36,7 @@ import type {
 // ============================================================================
 
 export const queryKeys = {
+  weekPlan: (weekStart: string) => ["planning", "week", weekStart] as const,
   actors: ["actors"] as const,
   projects: ["projects"] as const,
   project: (id: string) => ["projects", id] as const,
@@ -122,6 +123,16 @@ export function useSetActorArchived() {
 // ============================================================================
 // Project Hooks
 // ============================================================================
+
+export function useWeekPlan(weekStart: string) {
+  return useQuery({
+    queryKey: queryKeys.weekPlan(weekStart),
+    queryFn: async () => unwrap(await window.todu.planning.getWeekPlan(weekStart)),
+    // The planner saves outside React Query. Read its latest selection on return to Overview.
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
 
 export function useProjects(filter?: ProjectFilter) {
   return useQuery({

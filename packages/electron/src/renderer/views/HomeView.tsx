@@ -1,5 +1,5 @@
 import type { HabitId, Task } from "@todu/core/browser";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Icon, type IconName } from "../components/Icon.js";
 import {
   useActors,
@@ -9,11 +9,13 @@ import {
   useProjects,
   useTasks,
   useUncheckHabit,
+  useWeekPlan,
 } from "../hooks/useTodu.js";
 import { createActorMap, getActorNames } from "../lib/actors.js";
 import {
   addDays,
   buildDashboardSections,
+  endOfWeek,
   formatDueLabel,
   isOverdue,
   todayStr,
@@ -211,6 +213,21 @@ function Section({
 // HomeView
 // ============================================================================
 
+function useLocalToday() {
+  const [today, setToday] = useState(todayStr);
+  useEffect(() => {
+    const refresh = () => setToday(todayStr());
+    const midnight = new Date(`${addDays(today, 1)}T00:00:00`);
+    const timer = window.setTimeout(refresh, midnight.getTime() - Date.now());
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [today]);
+  return today;
+}
+
 export function HomeView({
   onNavigateToTask,
   onNavigateToProject,
@@ -228,15 +245,13 @@ export function HomeView({
   const { data: inprogressTasks } = useTasks({ status: "inprogress" });
   const { data: activeTasks } = useTasks({ status: "active" });
   const { data: waitingTasks } = useTasks({ status: "waiting" });
-  const {
-    data: projects,
-    isLoading: projectsLoading,
-    isError: projectsFailed,
-    error: projectsError,
-  } = useProjects();
+  const today = useLocalToday();
+  const weekPlan = useWeekPlan(addDays(endOfWeek(today), -6));
+  const { data: projects, isLoading: loadingList, error: listError } = useProjects();
   const { data: habits } = useHabitList({ paused: false });
-  const focusProjects =
-    projects?.filter((project) => project.status === "active" && project.priority === "high") ?? [];
+  const focusProjects = weekPlan.data?.focusProjects ?? [];
+  const projectsLoading = weekPlan.isLoading || (focusProjects.length > 0 && loadingList);
+  const projectsError = weekPlan.error ?? (focusProjects.length > 0 ? listError : null);
 
   const projectMap = new Map<string, string>();
   if (projects) {
@@ -245,7 +260,6 @@ export function HomeView({
     }
   }
 
-  const today = todayStr();
   const threeDaysOut = addDays(today, 3);
 
   const {
@@ -353,36 +367,45 @@ export function HomeView({
             onSelectAssignee={setSelectedAssigneeId}
           />
 
-          {(projectsLoading || projectsFailed || focusProjects.length > 0) && (
+          {(projectsLoading || projectsError || focusProjects.length > 0) && (
             <div className="home-section">
               <h3 className="home-section-title">
                 <Icon name="projects" /> Project Focus
-                {!projectsLoading && !projectsFailed && (
+                {!projectsLoading && !projectsError && (
                   <span className="home-section-count">{focusProjects.length}</span>
                 )}
               </h3>
               {projectsLoading ? (
                 <div className="loading-state">Loading projects…</div>
-              ) : projectsFailed ? (
+              ) : projectsError ? (
                 <div className="error-state" role="alert">
-                  <p>Failed to load projects</p>
+                  <p>
+                    {weekPlan.error ? "Failed to load this week’s plan" : "Failed to load projects"}
+                  </p>
                   <p className="error-detail">
                     {projectsError instanceof Error ? projectsError.message : "Unknown error"}
                   </p>
                 </div>
               ) : (
                 <div className="home-project-grid">
-                  {focusProjects.map((project) => (
-                    <button
-                      key={project.id}
-                      type="button"
-                      className="home-task-row home-project-card"
-                      title={project.name}
-                      onClick={() => onNavigateToProject(project.id)}
-                    >
-                      <span className="home-task-title">{project.name}</span>
-                    </button>
-                  ))}
+                  {focusProjects.map(({ id, name }) => {
+                    const currentName = projectMap.get(id);
+                    return currentName ? (
+                      <button
+                        key={id}
+                        type="button"
+                        className="home-task-row home-project-card"
+                        title={currentName}
+                        onClick={() => onNavigateToProject(id)}
+                      >
+                        <span className="home-task-title">{currentName}</span>
+                      </button>
+                    ) : (
+                      <span key={id} className="home-task-row home-project-card">
+                        {name}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </div>

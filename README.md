@@ -192,7 +192,7 @@ make install
 
 Tasks already shown in **In Progress** or **Coming Soon** stay in those sections without duplication. Priority remains visible as guidance, and only a passed due date marks a task overdue. To remove a task from the weekly plan, clear its scheduled date or reschedule it to a future week.
 
-Electron Overview also includes **Project Focus** for active, high-priority projects, including projects with no tasks. Use project priority to indicate which projects deserve attention now; selecting a project opens its detail view. Changing a project's priority or status updates its membership after refresh. Project focus does not schedule or change any tasks, and the section is hidden when no projects qualify.
+**Project Focus** shows the Focus Projects saved in the current week’s plan, in the order you chose them. Project priority, status, and task activity do not determine membership. Select a project to open its details. To change the list, edit and save this week’s plan. If no plan is saved or no projects are selected, Overview hides the section.
 
 ## Work on the project
 

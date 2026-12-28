@@ -1,14 +1,16 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { Project, Task } from "@todu/core/browser";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { Project, Task, WeekPlanInput } from "@todu/core/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeView } from "./HomeView.js";
 
 const state = vi.hoisted(() => ({
   tasks: [] as Task[],
   projects: [] as Project[],
+  weekPlan:
+    vi.fn<(week: string) => { data: WeekPlanInput | null; isLoading?: boolean; error?: Error }>(),
   projectsLoading: false,
   projectsError: null as Error | null,
   checkHabit: vi.fn(),
@@ -36,6 +38,7 @@ vi.mock("../hooks/useTodu.js", () => ({
   useTasks: ({ status }: { status: string }) => ({
     data: state.tasks.filter((task) => task.status === status),
   }),
+  useWeekPlan: state.weekPlan,
   useProjects: () => ({
     data: state.projectsLoading ? undefined : state.projects,
     isLoading: state.projectsLoading,
@@ -69,6 +72,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 9, 14, 12));
   state.tasks = [];
   state.projects = [makeProject("proj-1", { name: "Todu", priority: "medium" })];
+  state.weekPlan.mockReset().mockReturnValue({ data: null });
   state.projectsLoading = false;
   state.projectsError = null;
   vi.clearAllMocks();
@@ -186,91 +190,98 @@ function makeProject(id: string, overrides: Partial<Project> = {}): Project {
 }
 
 describe("Overview project focus", () => {
-  it("includes active high-priority projects even with no tasks and opens the selected project", () => {
-    const focused = Object.freeze(makeProject("Empty focused project"));
+  const props = {
+    onNavigateToProject: vi.fn(),
+    onNavigateToTask: vi.fn(),
+    onNavigateToHabit: vi.fn(),
+  };
+  const plan = (...ids: string[]): WeekPlanInput => ({
+    minimum: "",
+    focusProjects: ids.map((id) => ({ id, name: `Saved ${id}` })),
+    taskIds: [],
+  });
+
+  it("opens this week’s selections in plan order regardless of priority or task activity", () => {
     state.projects = [
-      focused,
-      makeProject("Low", { priority: "low" }),
+      makeProject("Other"),
       makeProject("Medium", { priority: "medium" }),
-      makeProject("Done", { status: "done" }),
-      makeProject("Canceled", { status: "canceled" }),
+      makeProject("Low", { priority: "low", name: "Renamed" }),
     ];
+    state.weekPlan.mockReturnValue({ data: plan("Low", "Medium") });
     const snapshot = structuredClone(state.projects);
-    const onNavigateToProject = vi.fn();
-    render(
-      <HomeView
-        onNavigateToHabit={vi.fn()}
-        onNavigateToTask={vi.fn()}
-        onNavigateToProject={onNavigateToProject}
-      />,
-    );
+    render(<HomeView {...props} />);
 
-    expect(screen.getByRole("heading", { name: /Project Focus/ }).textContent).toContain("1");
-    for (const name of ["Low", "Medium", "Done", "Canceled"]) {
-      expect(screen.queryByRole("button", { name, exact: true })).toBeNull();
-    }
-    fireEvent.click(screen.getByRole("button", { name: "Empty focused project" }));
-    expect(onNavigateToProject).toHaveBeenCalledWith(focused.id);
+    expect(state.weekPlan).toHaveBeenCalledWith("2026-10-11");
+    expect(screen.getByRole("heading", { name: /Project Focus/ }).textContent).toContain("2");
+    expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
+    const cards = screen.getAllByRole("button", { name: /^(Renamed|Medium)$/ });
+    expect(cards.map((card) => card.textContent)).toEqual(["Renamed", "Medium"]);
+    fireEvent.click(cards[0]);
+    expect(props.onNavigateToProject).toHaveBeenCalledWith("Low");
     expect(state.projects).toEqual(snapshot);
-    expect(state.tasks).toEqual([]);
   });
 
-  it("selects projects independently of task status, priority, and schedule", () => {
-    state.projects = [makeProject("proj-1", { name: "Focused" })];
-    state.tasks = [
-      makeTask("Canceled work", {
-        status: "canceled",
-        priority: "low",
-        scheduledDate: "2026-11-01",
-      }),
+  it("follows saved changes, not priority or status changes", () => {
+    state.projects = [makeProject("First"), makeProject("Second")];
+    state.weekPlan.mockReturnValue({ data: plan("First") });
+    const { rerender } = render(<HomeView {...props} />);
+    state.projects = [
+      makeProject("First", { priority: "low", status: "done" }),
+      makeProject("Second"),
     ];
-    const taskSnapshot = structuredClone(state.tasks);
-    render(
-      <HomeView
-        onNavigateToHabit={vi.fn()}
-        onNavigateToTask={vi.fn()}
-        onNavigateToProject={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Focused" })).toBeTruthy();
-    expect(state.tasks).toEqual(taskSnapshot);
-  });
-
-  it("updates membership when refreshed projects change priority or status", () => {
-    state.projects = [makeProject("First"), makeProject("Second", { priority: "medium" })];
-    const props = { onNavigateToTask: vi.fn(), onNavigateToProject: vi.fn() };
-    const { rerender } = render(<HomeView onNavigateToHabit={vi.fn()} {...props} />);
+    rerender(<HomeView {...props} />);
     expect(screen.getByRole("button", { name: "First" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Second" })).toBeNull();
 
-    state.projects = [makeProject("First", { priority: "low" }), makeProject("Second")];
-    rerender(<HomeView onNavigateToHabit={vi.fn()} {...props} />);
+    state.weekPlan.mockReturnValue({ data: plan("Second", "Removed") });
+    rerender(<HomeView {...props} />);
     expect(screen.queryByRole("button", { name: "First" })).toBeNull();
     expect(screen.getByRole("button", { name: "Second" })).toBeTruthy();
-
-    state.projects = [
-      makeProject("First", { status: "done" }),
-      makeProject("Second", { status: "canceled" }),
-    ];
-    rerender(<HomeView onNavigateToHabit={vi.fn()} {...props} />);
-    expect(screen.queryByRole("heading", { name: /Project Focus/ })).toBeNull();
+    expect(screen.getByText("Saved Removed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Saved Removed" })).toBeNull();
   });
 
-  it("hides the optional section when no projects qualify", () => {
-    state.projects = [];
-    render(
-      <HomeView
-        onNavigateToHabit={vi.fn()}
-        onNavigateToTask={vi.fn()}
-        onNavigateToProject={vi.fn()}
-      />,
-    );
+  it("switches to the new plan at local Sunday midnight across a year boundary", () => {
+    vi.setSystemTime(new Date(2027, 0, 2, 23, 59, 59));
+    state.projects = [makeProject("Before"), makeProject("After")];
+    state.weekPlan.mockImplementation((week) => ({
+      data: week === "2026-12-27" ? plan("Before") : week === "2027-01-03" ? plan("After") : null,
+    }));
+    render(<HomeView {...props} />);
+    expect(screen.getByRole("button", { name: "Before" })).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByRole("button", { name: "After" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Before" })).toBeNull();
+  });
+
+  it.each([null, plan()])("never substitutes high priority for missing selections (%j)", (data) => {
+    state.projects = [makeProject("Other")];
+    state.weekPlan.mockReturnValue({ data });
+    render(<HomeView {...props} />);
     expect(screen.queryByRole("heading", { name: /Project Focus/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
+  });
+
+  it("keeps tasks and habits available while the plan loads or fails", () => {
+    state.tasks = [makeTask("Planned work", { scheduledDate: "2026-10-12" })];
+    state.projects = [makeProject("Other")];
+    state.weekPlan.mockReturnValue({ data: null, isLoading: true });
+    const { rerender } = render(<HomeView {...props} />);
+    expect(screen.getByText("Loading projects…")).toBeTruthy();
+    state.weekPlan.mockReturnValue({ data: null, error: new Error("Plan unavailable") });
+    rerender(<HomeView {...props} />);
+    expect(screen.getByRole("alert").textContent).toContain("Plan unavailable");
+    expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Planned work/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Today's Habits/ })).toBeTruthy();
   });
 
   it.each(["loading", "failure"])(
     "shows project %s without blocking tasks or habits",
     (condition) => {
+      state.weekPlan.mockReturnValue({ data: plan("proj-1") });
       state.projectsLoading = condition === "loading";
       state.projectsError = condition === "failure" ? new Error("Daemon query failed") : null;
       state.tasks = [makeTask("Planned work", { scheduledDate: "2026-10-12" })];
