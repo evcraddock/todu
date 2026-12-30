@@ -36,7 +36,7 @@ test("a separate process runs the durable service across a private channel", { t
   }
 });
 
-test("production worker streams through the host and returns a tool result to Durable", { timeout: 8000 }, async () => {
+test("production worker supports chat tools and distinct quarterly evidence and review workflows", { timeout: 8000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "todu-production-worker-"));
   const worker = fork(fileURLToPath(new URL("./worker.mjs", import.meta.url)), [dir]);
   const exit = once(worker, "exit");
@@ -49,6 +49,8 @@ test("production worker streams through the host and returns a tool result to Du
   fake.setResponses([
     fauxAssistantMessage(fauxToolCall("list_tasks", { status: "active" }), { stopReason: "toolUse" }),
     fauxAssistantMessage("Here is the task list."),
+    fauxAssistantMessage("Evidence digest"),
+    fauxAssistantMessage("Final report"),
   ]);
   let calls = 0;
   const streamed = [];
@@ -121,6 +123,12 @@ test("production worker streams through the host and returns a tool result to Du
     assert.ok(streamed.some((event) => event.type === "text_delta"));
     assert.ok(streamed.some((event) => event.type === "done" &&
       event.message.content.some((part) => part.type === "text" && part.text === "Here is the task list.")));
+    const model = { provider: "worker-test", modelId: "mock" };
+    const digest = await request("quarterly-evidence", { model, requestId: "batch", content: "Records" });
+    assert.deepEqual(digest, { markdown: "Evidence digest", promptVersion: "quarterly-evidence-v1" });
+    const review = await request("review", { model, requestId: "final", content: digest.markdown });
+    assert.equal(review.markdown, "Final report");
+    assert.match(review.promptVersion, /^quarterly-review-v/);
     await request("close", {});
   } finally {
     if (worker.connected) worker.disconnect();

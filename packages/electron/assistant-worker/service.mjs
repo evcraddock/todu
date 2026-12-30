@@ -37,10 +37,14 @@ export async function openAssistantService({ workflows = new Map(), ...options }
         }
         case "goal-chat":
         case "weekly-review":
+        case "quarterly-evidence":
         case "review": {
           const { model, requestId, content } = request.params;
           const goalChat = request.method === "goal-chat";
-          const workflow = workflows.get(goalChat ? (request.params.workflow === "weekly-minimum-chat" ? "weekly-minimum-chat" : "quarterly-goal-chat") : request.method === "weekly-review" ? "weekly-review" : "quarterly-review");
+          const chatWorkflow = request.params.workflow === "weekly-minimum-chat"
+            ? "weekly-minimum-chat" : "quarterly-goal-chat";
+          const reviewWorkflow = request.method === "review" ? "quarterly-review" : request.method;
+          const workflow = workflows.get(goalChat ? chatWorkflow : reviewWorkflow);
           if (!workflow) throw new Error("The planning assistant is unavailable.");
           const job = { cancelled: false, prepared: null };
           if (goalChat) {
