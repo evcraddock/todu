@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.5] - 2026-12-30
+
+### Fixed
+
+- Quarterly AI reviews now address you directly instead of writing in your voice. The reviewer distinguishes your reflections from recorded activity and its own interpretations. Regenerate a saved review to apply the new voice (#620).
+- New and saved quarterly reviews use the weekly review’s continuous layout instead of boxed sections. Quarterly ratings and signs of progress remain inline (#620).
+
 ## [0.28.4] - 2026-12-30
 
 ### Fixed
