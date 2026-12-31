@@ -667,9 +667,9 @@ function QuarterPreview({
     data: projects,
     isLoading,
     isError: projectsFailed,
-    isFetching: refreshingProjects,
+    fetchStatus: projectFetchStatus,
     refetch: reloadProjects,
-  } = useProjects(undefined, { refetchOnMount: "always" });
+  } = useProjects(undefined, { refetchOnMount: "always", networkMode: "always" });
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>({ priority: "high" });
   const hasProjectFilter = Boolean(
     projectFilter.search || projectFilter.status || projectFilter.priority,
@@ -678,7 +678,9 @@ function QuarterPreview({
     data: matchingProjects,
     isLoading: isProjectSearchLoading,
     isError: isProjectSearchError,
-  } = useProjects(screen === "goals" && hasProjectFilter ? projectFilter : undefined);
+  } = useProjects(screen === "goals" && hasProjectFilter ? projectFilter : undefined, {
+    networkMode: "always",
+  });
   const [draftFocusIds, setDraftFocusIds] = useState<string[]>([]);
   const [focusIds, setFocusIds] = useState<string[] | null>(null);
   const [savedPlan, setSavedPlan] = useState<QuarterPlanInput | null>(null);
@@ -791,6 +793,7 @@ function QuarterPreview({
   const area = stepAreas[step];
   const areaId = screen === "planning" || walkthrough ? area.id : undefined;
   // An omission from a stale list isn't evidence of deletion until the refresh succeeds.
+  const refreshingProjects = projectFetchStatus !== "idle";
   const unresolvedProjects =
     (screen === "planning" && focusProjects.length !== (focusIds?.length ?? 0)) ||
     (screen === "goals" &&

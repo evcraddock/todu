@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { TaskFilter, TaskStatus } from "@todu/core/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1476,6 +1477,51 @@ describe("Planning navigation", () => {
       expect(JSON.parse(localStorage.getItem(key) ?? "{}").draftFocusIds).toEqual(["demo"]);
     },
   );
+
+  it("resolves a resumed project through the local daemon while offline", async () => {
+    const key = "todu:quarter-workflow:v1:2030-Q3";
+    localStorage.setItem("todu:plan-quarter-selection", "2030-Q3");
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        screen: "planning",
+        step: 0,
+        focusIds: ["demo"],
+        draftFocusIds: ["demo"],
+        projectFilter: {},
+        reflectionForPlan: true,
+        impression: "",
+        notes: {},
+        completed: { "went-well": true, improve: true },
+        goals: { demo: { outcome: "Keep this project", success: "" } },
+      }),
+    );
+    queryClient.setQueryData(["projects"], []);
+    vi.mocked(window.todu.project.list).mockResolvedValue({
+      ok: true,
+      value: [
+        {
+          id: "demo",
+          name: "Demo",
+          status: "active",
+          priority: "high",
+          authorizedAssigneeActorIds: [],
+          createdAt: "2026-12-20T15:00:00Z",
+          updatedAt: "2026-12-20T15:00:00Z",
+        },
+      ],
+    });
+    const wasOnline = onlineManager.isOnline();
+    onlineManager.setOnline(false);
+    try {
+      render(<App />);
+      await screen.findByRole("heading", { name: "Focus Projects · Demo" });
+      expect(screen.getByText("Keep this project")).toBeTruthy();
+      expect(JSON.parse(localStorage.getItem(key) ?? "{}").areaId).toBe("demo");
+    } finally {
+      onlineManager.setOnline(wasOnline);
+    }
+  });
 
   it.each([false, true])(
     "keeps the project step and draft intact until retry (cached: %s)",

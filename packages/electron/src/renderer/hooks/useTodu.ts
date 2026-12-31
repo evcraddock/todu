@@ -134,7 +134,10 @@ export function useWeekPlan(weekStart: string) {
   });
 }
 
-export function useProjects(filter?: ProjectFilter, options?: { refetchOnMount: "always" }) {
+export function useProjects(
+  filter?: ProjectFilter,
+  options?: { refetchOnMount?: "always"; networkMode?: "always" },
+) {
   return useQuery({
     ...options,
     queryKey: filter ? [...queryKeys.projects, filter] : queryKeys.projects,
