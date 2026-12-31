@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.6] - 2026-12-31
+
+### Fixed
+
+- Active and resumed quarterly plans now follow Life Category additions, removals, and ordering in Settings. Your Focus Projects, goals for retained categories, and current step are preserved when possible. Use **Back** to reach a new earlier category (#622).
+- Once **Finish plan** saves successfully, that quarter keeps its categories. **Edit goals** still lets you change goals without adding or removing categories (#622).
+
+### Upgrade
+
+- Update and restart the separately installed Todu daemon (0.29.4 or later) to enforce the same category cutoff for saves from older clients.
+
 ## [0.28.5] - 2026-12-30
 
 ### Fixed
