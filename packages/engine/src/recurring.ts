@@ -62,6 +62,7 @@ export function createRecurringNamespace(
 
       // The start date is a lower bound, not necessarily a matching weekday.
       const initialNextDue = dueOnOrAfter(input, todayInTimezone(input.timezone));
+      if (!initialNextDue) return err(noRemainingOccurrence());
 
       const template: RecurringTemplate = {
         id,
@@ -72,7 +73,7 @@ export function createRecurringNamespace(
         schedule: input.schedule,
         timezone: input.timezone,
         startDate: input.startDate,
-        nextDue: initialNextDue ?? input.startDate,
+        nextDue: initialNextDue,
         missPolicy: input.missPolicy ?? "accumulate",
         skippedDates: [],
         paused: false,
@@ -88,9 +89,7 @@ export function createRecurringNamespace(
       }
 
       catalog.change((doc) => {
-        doc.recurringTemplates.push(
-          initialNextDue ? { ...template, calendarNextDue: initialNextDue } : template,
-        );
+        doc.recurringTemplates.push({ ...template, calendarNextDue: initialNextDue });
       });
 
       return ok(template);
@@ -143,7 +142,19 @@ export function createRecurringNamespace(
       }
 
       const scheduleChanged = input.schedule !== undefined || input.timezone !== undefined;
-      const resuming = doc.recurringTemplates[index].paused && input.paused === false;
+      const current = doc.recurringTemplates[index];
+      const resuming = current.paused && input.paused === false;
+      let next: string | undefined;
+      if (scheduleChanged || resuming) {
+        const revised = {
+          schedule: input.schedule ?? current.schedule,
+          startDate: current.startDate,
+          timezone: input.timezone ?? current.timezone,
+          endDate: input.endDate ?? current.endDate,
+        };
+        next = dueOnOrAfter(revised, todayInTimezone(revised.timezone));
+        if (!next) return err(noRemainingOccurrence());
+      }
 
       catalog.change((doc) => {
         const t = doc.recurringTemplates[index];
@@ -157,14 +168,9 @@ export function createRecurringNamespace(
         if (input.endDate !== undefined) t.endDate = input.endDate;
         if (input.missPolicy !== undefined) t.missPolicy = input.missPolicy;
         if (input.paused !== undefined) t.paused = input.paused;
-        if (scheduleChanged || resuming) {
-          const next = dueOnOrAfter(t, todayInTimezone(t.timezone));
-          if (next) {
-            t.nextDue = next;
-            t.calendarNextDue = next;
-          } else {
-            delete t.calendarNextDue;
-          }
+        if (next) {
+          t.nextDue = next;
+          t.calendarNextDue = next;
         }
         t.updatedAt = new Date().toISOString();
       });
@@ -211,13 +217,12 @@ export function createRecurringNamespace(
 
       const template = doc.recurringTemplates[index];
       const next = dueOnOrAfter(template, todayInTimezone(template.timezone));
+      if (!next) return err(noRemainingOccurrence());
 
       catalog.change((doc) => {
         doc.recurringTemplates[index].paused = false;
-        if (next) {
-          doc.recurringTemplates[index].nextDue = next;
-          doc.recurringTemplates[index].calendarNextDue = next;
-        }
+        doc.recurringTemplates[index].nextDue = next;
+        doc.recurringTemplates[index].calendarNextDue = next;
         doc.recurringTemplates[index].updatedAt = new Date().toISOString();
       });
 
@@ -474,6 +479,10 @@ export function addToSkipList(
 // Helpers
 // ============================================================================
 
+function noRemainingOccurrence() {
+  return validationError("schedule", "The schedule has no occurrences today or later.");
+}
+
 function dueOnOrAfter(
   template: Pick<RecurringTemplate, "schedule" | "startDate" | "timezone" | "endDate">,
   date: string,
@@ -492,7 +501,7 @@ async function alignedNextDue(
   const forward = dueOnOrAfter(template, nextDue);
   // Never reinterpret a freshly advanced Monday as a legacy Sunday,
   // even if Sunday's task has since been unscheduled and deleted.
-  if (template.calendarNextDue === nextDue && forward === nextDue) return nextDue;
+  if (template.calendarNextDue === nextDue) return forward;
 
   const previous = shiftDate(nextDue, -1);
   // A valid cursor may still mask a pending Sunday if Monday is also scheduled.

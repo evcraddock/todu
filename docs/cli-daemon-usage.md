@@ -431,7 +431,7 @@ Behavior notes:
 
 A recurring template uses calendar dates in its configured timezone. For example, a Sunday rule in `America/Chicago` stays on Sunday when daylight saving time ends. The start date is the earliest possible occurrence, not an override of the weekday rule.
 
-The next recurring processing pass checks for a stored `nextDue` shifted a day early or late. It repairs the date relative to the stored occurrence, not today, so catch-up still follows the miss policy. If two consecutive dates both match the rule, processing can recover a missing occurrence today or in the future, but it does not infer historical backlog from a valid stored date. This also corrects paused templates without resuming them or creating tasks. Resuming recalculates from today in the template's timezone. Listing or viewing a template does not write changes, and previously generated tasks are not moved.
+The next recurring processing pass checks for a stored `nextDue` shifted a day early or late. It repairs the date relative to the stored occurrence, not today, so catch-up still follows the miss policy. If two consecutive dates both match the rule, processing can recover a missing occurrence today or in the future, but it does not infer historical backlog from a valid stored date. This also corrects paused templates without resuming them or creating tasks. Resuming recalculates from today in the template's timezone. Creating, rescheduling or resuming a template with no remaining occurrence returns a validation error rather than starting over at the original start date. Listing or viewing a template does not write changes, and previously generated tasks are not moved.
 
 ## Recurring miss policy via CLI
 

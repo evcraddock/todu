@@ -69,7 +69,7 @@ describe("recurring templates", () => {
         description: "End of week review",
         labels: ["work"],
         priority: "high",
-        endDate: "2026-12-31",
+        endDate: "2099-12-31",
         missPolicy: "rollForward",
       });
 
@@ -79,7 +79,7 @@ describe("recurring templates", () => {
       expect(result.value.description).toBe("End of week review");
       expect(result.value.labels).toEqual(["work"]);
       expect(result.value.priority).toBe("high");
-      expect(result.value.endDate).toBe("2026-12-31");
+      expect(result.value.endDate).toBe("2099-12-31");
       expect(result.value.missPolicy).toBe("rollForward");
     });
 
@@ -491,6 +491,27 @@ describe("recurring templates", () => {
       });
     });
 
+    it("rejects an exhausted schedule instead of generating months of historical tasks", async () => {
+      expect(
+        await todu.recurring.create({ ...sunday, projectId, endDate: "2027-01-02" }),
+      ).toMatchObject({
+        ok: false,
+        error: { type: "validation", field: "schedule" },
+      });
+      expect(await todu.recurring.list()).toEqual({ ok: true, value: [] });
+      expect(await todu.recurring.process()).toEqual({ ok: true, value: [] });
+
+      const created = await todu.recurring.create({ ...sunday, projectId, endDate: "2027-01-03" });
+      if (!created.ok) throw new Error(JSON.stringify(created.error));
+      const { id } = created.value;
+      await todu.recurring.pause(id);
+      now = new Date("2027-01-04T18:00:00Z");
+      expect((await todu.recurring.resume(id)).ok).toBe(false);
+      expect((await todu.recurring.update(id, { paused: false })).ok).toBe(false);
+      expect(await todu.recurring.get(id)).toMatchObject({ ok: true, value: { paused: true } });
+      expect(await todu.recurring.process()).toEqual({ ok: true, value: [] });
+    });
+
     it("uses the first matching weekday when a future start date is not a Sunday", async () => {
       expect(
         await todu.recurring.create({ ...sunday, startDate: "2027-01-02", projectId }),
@@ -598,6 +619,10 @@ describe("recurring templates", () => {
         ok: true,
         value: { nextDue: "2026-10-26", skippedDates: [] },
       });
+      expect((await todu.recurring.update(created.value.id, { endDate: "2026-10-25" })).ok).toBe(
+        true,
+      );
+      expect(await todu.recurring.process()).toEqual({ ok: true, value: [] });
     });
 
     it("records same-day repair even when processing advances back to the legacy date", async () => {
@@ -635,15 +660,25 @@ describe("recurring templates", () => {
     });
 
     it("does not let an invalid paused rule prevent processing a healthy template", async () => {
-      const broken = await todu.recurring.create({ ...sunday, projectId });
-      if (!broken.ok) throw new Error(JSON.stringify(broken.error));
-      await todu.recurring.pause(broken.value.id);
-      await todu.recurring.update(broken.value.id, { schedule: "FREQ=DAILY;BYHOUR=bad" });
-      await todu.recurring.create({ ...sunday, projectId, schedule: "FREQ=DAILY" });
-      expect(await todu.recurring.process()).toMatchObject({
-        ok: true,
-        value: [{ scheduledDate: "2026-12-31" }],
-      });
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        await recurring.create({ ...sunday, projectId });
+        storage.catalog.change((doc) => {
+          const broken = doc.recurringTemplates[0];
+          broken.paused = true;
+          broken.schedule = "FREQ=DAILY;BYHOUR=bad";
+          delete broken.calendarNextDue;
+        });
+        await recurring.create({ ...sunday, projectId, schedule: "FREQ=DAILY" });
+        expect(await recurring.process()).toMatchObject({
+          ok: true,
+          value: [{ scheduledDate: "2026-12-31" }],
+        });
+      } finally {
+        await storage.close();
+      }
     });
 
     it.each(["accumulate", "rollForward"] as const)(
