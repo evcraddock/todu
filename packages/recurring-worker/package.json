@@ -1,6 +1,6 @@
 {
   "name": "@todu/recurring-worker",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Standalone recurring automation worker plugin for todu daemon",
   "type": "module",
   "main": "./dist/index.js",
@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@todu/core": "^0.29.2",
-    "@todu/engine": "^0.25.3"
+    "@todu/engine": "^0.25.4"
   },
   "publishConfig": {
     "access": "public"

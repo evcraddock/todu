@@ -1,5 +1,11 @@
 # @todu/engine
 
+## 0.25.4
+
+### Patch Changes
+
+- Keep Life Category membership fixed after the first successful quarterly plan save, including for legacy plans and concurrent edits.
+
 ## 0.25.3
 
 ### Patch Changes

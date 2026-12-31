@@ -1,5 +1,13 @@
 # @todu/daemon
 
+## 0.29.4
+
+### Patch Changes
+
+- Keep Life Category membership fixed after the first successful quarterly plan save, including for legacy plans and concurrent edits.
+- Updated dependencies
+  - @todu/engine@0.25.4
+
 ## 0.29.3
 
 ### Patch Changes

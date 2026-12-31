@@ -1,5 +1,11 @@
 # @todu/recurring-worker
 
+## 0.2.6
+
+### Patch Changes
+
+- Raise the minimum engine version to 0.25.4 to match the quarterly planning fix in the daemon.
+
 ## 0.2.5
 
 ### Patch Changes

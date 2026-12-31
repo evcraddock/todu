@@ -1,5 +1,11 @@
 # @todu/cli
 
+## 0.25.7
+
+### Patch Changes
+
+- Require daemon 0.29.4 and engine 0.25.4 or later in their respective minor versions to preserve finished quarterly plans’ Life Categories.
+
 ## 0.25.6
 
 ### Patch Changes
