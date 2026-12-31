@@ -14,7 +14,7 @@ vi.mock("./settings.js", () => ({
   loadSettings: () => ({ provider: "test", modelId: "mock", timezone: "UTC" }),
 }));
 vi.mock("./models.js", () => ({
-  models: { getModel: () => ({ id: "mock", contextWindow: 4096 }) },
+  models: { getModel: () => ({ id: "mock", contextWindow: 16384 }) },
 }));
 vi.mock("./oauth.js", () => ({ loadOAuthCredentials: () => null, OAUTH_PROVIDER_ALIASES: {} }));
 vi.mock("./tools.js", () => ({ createToduTools: () => [] }));

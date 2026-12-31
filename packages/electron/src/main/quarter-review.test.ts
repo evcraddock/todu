@@ -40,7 +40,7 @@ describe("quarterReviewContent", () => {
       originalPlan,
       reflections,
       facts,
-      200_000,
+      300_000,
       async (batch) => {
         expect(Buffer.byteLength(batch)).toBeLessThanOrEqual(256_000);
         return `digest ${batches.push(batch)}`;
@@ -62,10 +62,37 @@ describe("quarterReviewContent", () => {
     });
   });
 
+  it.each([15, 30])(
+    "budgets for token-dense input and response space with %i records",
+    async (count) => {
+      // The smaller fixture fits the old direct request, the larger one hit the batch path.
+      const facts = evidence(...Array(count).fill("1,".repeat(5000)));
+      const journal: unknown[] = [];
+      let calls = 0;
+      const result = await quarterReviewContent(
+        originalPlan,
+        reflections,
+        facts,
+        128_000,
+        async (batch) => {
+          expect(Buffer.byteLength(batch) + 8192).toBeLessThanOrEqual(128_000);
+          for (const record of JSON.parse(batch)) {
+            if (record.kind === "journal") journal.push(record.value);
+          }
+          return `digest ${++calls}`;
+        },
+      );
+      expect(calls).toBeGreaterThan(1);
+      expect(journal).toEqual(facts.journal);
+      expect(Buffer.byteLength(result) + 8192).toBeLessThanOrEqual(128_000);
+      expect(JSON.parse(result).evidenceSummaries).toHaveLength(calls);
+    },
+  );
+
   it("splits a single oversized record without corrupting escaped text or Unicode", async () => {
     const facts = evidence('🥁\n"\\'.repeat(1500));
     const fragments: string[] = [];
-    const result = await quarterReviewContent(null, reflections, facts, 2048, async (batch) => {
+    const result = await quarterReviewContent(null, reflections, facts, 8192, async (batch) => {
       expect(Buffer.byteLength(batch)).toBeLessThanOrEqual(4096);
       for (const record of JSON.parse(batch)) {
         if (record.kind !== "journal") continue;
@@ -84,7 +111,7 @@ describe("quarterReviewContent", () => {
   it("reduces large summaries in further bounded batches", async () => {
     const facts = evidence(...Array(4).fill("a".repeat(3000)));
     const reduced: string[] = [];
-    const result = await quarterReviewContent(null, reflections, facts, 2048, async (batch) => {
+    const result = await quarterReviewContent(null, reflections, facts, 8192, async (batch) => {
       expect(Buffer.byteLength(batch)).toBeLessThanOrEqual(4096);
       const items = JSON.parse(batch);
       if (items[0].kind === "evidenceSummaries") {
@@ -101,7 +128,7 @@ describe("quarterReviewContent", () => {
   it("stops on non-shrinking summaries rather than looping or dropping a batch", async () => {
     const summarize = vi.fn(async () => "x".repeat(3000));
     const facts = evidence("a".repeat(3000), "b".repeat(3000));
-    await expect(quarterReviewContent(null, reflections, facts, 2048, summarize)).rejects.toThrow(
+    await expect(quarterReviewContent(null, reflections, facts, 8192, summarize)).rejects.toThrow(
       /could not condense/,
     );
     expect(summarize).toHaveBeenCalledTimes(4);
@@ -110,7 +137,7 @@ describe("quarterReviewContent", () => {
   it("does not summarize the user's own text to fit a small model", async () => {
     const summarize = vi.fn();
     const large = { ...reflections, impression: "x".repeat(5000) };
-    await expect(quarterReviewContent(null, large, evidence(), 2048, summarize)).rejects.toThrow(
+    await expect(quarterReviewContent(null, large, evidence(), 8192, summarize)).rejects.toThrow(
       /original plan and reflections/,
     );
     expect(summarize).not.toHaveBeenCalled();

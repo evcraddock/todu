@@ -65,7 +65,10 @@ export async function quarterReviewContent(
   contextWindow: number,
   summarize: (content: string) => Promise<string>,
 ): Promise<string> {
-  const budget = Math.min(256_000, contextWindow * 2);
+  // Allow one token per UTF-8 byte even for dense identifiers and punctuation.
+  // Reserve up to 8K tokens for instructions, message framing and the response.
+  const reserve = Math.min(8192, Math.ceil(contextWindow / 2));
+  const budget = Math.min(256_000, contextWindow - reserve);
   const direct = JSON.stringify({ originalPlan, reflections, ...evidence });
   if (Buffer.byteLength(direct) <= budget) return direct;
 
