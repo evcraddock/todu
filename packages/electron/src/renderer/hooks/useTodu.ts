@@ -134,8 +134,9 @@ export function useWeekPlan(weekStart: string) {
   });
 }
 
-export function useProjects(filter?: ProjectFilter) {
+export function useProjects(filter?: ProjectFilter, options?: { refetchOnMount: "always" }) {
   return useQuery({
+    ...options,
     queryKey: filter ? [...queryKeys.projects, filter] : queryKeys.projects,
     queryFn: async () => unwrap(await window.todu.project.list(filter)),
   });

@@ -667,8 +667,9 @@ function QuarterPreview({
     data: projects,
     isLoading,
     isError: projectsFailed,
+    isFetching: refreshingProjects,
     refetch: reloadProjects,
-  } = useProjects();
+  } = useProjects(undefined, { refetchOnMount: "always" });
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>({ priority: "high" });
   const hasProjectFilter = Boolean(
     projectFilter.search || projectFilter.status || projectFilter.priority,
@@ -757,16 +758,17 @@ function QuarterPreview({
     return planLocked ? saved : orderLifeCategories(saved, configuredCategories);
   }, [savedPlan, configuredCategories, planLocked]);
 
-  const allProjects = (projects ?? [])
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const projectForId = (id: string) =>
-    allProjects.find((project) => project.id === id) ??
-    savedPlan?.focusProjects.find((project) => project.id === id);
+  const projectsById = useMemo(() => {
+    const byId = new Map((savedPlan?.focusProjects ?? []).map((project) => [project.id, project]));
+    for (const project of projects ?? []) byId.set(project.id, project);
+    return byId;
+  }, [projects, savedPlan]);
+  const projectForId = (id: string) => projectsById.get(id);
   const focusProjects = (focusIds ?? []).flatMap((id) => projectForId(id) ?? []);
   const selectedProjects = draftFocusIds.flatMap((id) => projectForId(id) ?? []);
+  // Search results can outlive a project. Only offer projects the wizard can resolve.
   const candidates = (matchingProjects ?? [])
-    .filter((project) => !draftFocusIds.includes(project.id))
+    .filter((project) => !draftFocusIds.includes(project.id) && projectForId(project.id))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const topics = lifeCategories.map((category) => ({ ...category, isProject: false }));
   const areas = [
@@ -788,9 +790,16 @@ function QuarterPreview({
   const step = selectedIndex < 0 ? Math.min(position.step, stepAreas.length - 1) : selectedIndex;
   const area = stepAreas[step];
   const areaId = screen === "planning" || walkthrough ? area.id : undefined;
+  // An omission from a stale list isn't evidence of deletion until the refresh succeeds.
+  const unresolvedProjects =
+    (screen === "planning" && focusProjects.length !== (focusIds?.length ?? 0)) ||
+    (screen === "goals" &&
+      (selectedProjects.length !== draftFocusIds.length ||
+        matchingProjects?.some(({ id }) => !projectForId(id))));
   const waitingForProjects =
-    projects === undefined &&
-    (screen === "goals" || (screen === "planning" && Boolean(focusIds?.length)));
+    (projects === undefined &&
+      (screen === "goals" || (screen === "planning" && Boolean(focusIds?.length)))) ||
+    (unresolvedProjects && (refreshingProjects || projectsFailed));
   const setStep = (step: number) => setPosition({ step });
 
   // Anchor the current step by ID, including the fallback when the selected category disappears.
@@ -1035,7 +1044,7 @@ function QuarterPreview({
         </button>
       </section>
     );
-  if (loaded && waitingForProjects && projectsFailed) {
+  if (loaded && waitingForProjects && projectsFailed && !refreshingProjects) {
     return (
       <section className="review-preflight">
         <p role="alert">Could not load Focus Projects. Your draft is still saved.</p>
