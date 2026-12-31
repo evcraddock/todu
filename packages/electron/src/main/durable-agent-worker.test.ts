@@ -59,7 +59,7 @@ it("caps provider output on dense batches and the final review without changing 
     expect(registered.maxTokens).toBe(8192);
     expect(options.maxTokens).toBe(8192);
     expect(
-      Buffer.byteLength(input.messages[0].content) + 4608 + options.maxTokens,
+      Buffer.byteLength(input.messages[0].content) + 5120 + options.maxTokens,
     ).toBeLessThanOrEqual(model.contextWindow);
   }
   send(weekly, "Weekly review");

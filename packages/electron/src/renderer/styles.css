@@ -3722,80 +3722,6 @@ button.detail-description {
   .quarter-review-spinner { animation: none; }
 }
 
-.quarter-review-report {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
-  gap: 14px;
-}
-
-.quarter-review-prose {
-  grid-column: 1 / -1;
-  width: 100%;
-  max-width: 90ch;
-  min-width: 0;
-}
-
-.quarter-review-card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 14px 16px;
-  min-width: 0;
-}
-
-.quarter-review-card-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 6px;
-}
-
-.quarter-review-card-heading h4 {
-  margin: 0;
-}
-
-.quarter-rating {
-  --rating-color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid color-mix(in srgb, var(--rating-color) 55%, transparent);
-  border-radius: 999px;
-  padding: 2px 9px;
-  background: color-mix(in srgb, var(--rating-color) 15%, transparent);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.quarter-rating--excellent { --rating-color: var(--accent); }
-.quarter-rating--on-track { --rating-color: var(--success); }
-.quarter-rating--attention { --rating-color: var(--warning); }
-.quarter-rating-icon {
-  display: inline-flex;
-  color: var(--rating-color);
-}
-
-.quarter-review-goal-check {
-  margin-top: 10px;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
-}
-
-.quarter-review-goal-check-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  font-size: 12px;
-}
-
-.quarter-review-goal-check-label span {
-  color: var(--text-muted);
-  text-transform: capitalize;
-}
-
 .agent-pane .agent-view[hidden] { display: none; }
 
 .planning-assistant { min-height: 0; }
@@ -3905,10 +3831,14 @@ button.detail-description {
 
 .weekly-choice { display: block; margin-block: 6px; }
 .weekly-workflow details { margin-block: 12px; }
-.weekly-report { max-width: 84ch; overflow-wrap: anywhere; }
-.weekly-report h4 { margin: 24px 0 8px; font-size: 17px; }
+.review-report { max-width: 84ch; overflow-wrap: anywhere; }
+.review-report .tiptap { padding: 0; line-height: 1.55; }
+.review-report .tiptap > :last-child { margin-bottom: 0; }
+.weekly-report h4,
+.quarter-review-report .tiptap :is(h1, h2, h3, h4, h5, h6) {
+  margin: 24px 0 8px;
+  font-size: 17px;
+}
 .weekly-report h5 { margin: 0; font-size: 15px; }
 .weekly-report section { margin: 16px 0; }
 .weekly-report .btn { margin-top: 0; }
-.weekly-report .tiptap { padding: 0; line-height: 1.55; }
-.weekly-report .tiptap > :last-child { margin-bottom: 0; }

@@ -17,13 +17,13 @@ it("separates a generated rating, evidence, and goal check without changing the 
     { markdown: "# Journal Summary\nA short narrative.\n" },
     {
       title: "Website",
-      rating: expect.objectContaining({ label: "On track" }),
+      rating: "On track",
       evidence: "Two readers found the new link.",
       result: { label: "partly met", explanation: "The contact page still needs testing." },
     },
     {
       title: "Work",
-      rating: expect.objectContaining({ label: "Needs attention" }),
+      rating: "Needs attention",
       evidence: "The handoff stalled.",
     },
     { markdown: "## New projects\nAn unrated note." },
