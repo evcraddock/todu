@@ -1,7 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createProjectId, createRecurringId, type ProjectId, type RecurringId } from "@todu/core";
+import {
+  createProjectId,
+  createRecurringId,
+  generateScheduledTaskId,
+  type ProjectId,
+  type RecurringId,
+} from "@todu/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTodu } from "./index.js";
 import { createRecurringNamespace } from "./recurring.js";
@@ -608,6 +614,53 @@ describe("recurring templates", () => {
             "2027-01-10",
             "2027-01-10",
           ]);
+        } finally {
+          await storage.close();
+        }
+      },
+    );
+
+    it.each([1, 2])(
+      "honors deletions synced during task lookup %i of an active pass",
+      async (lookup) => {
+        await todu.close();
+        const storage = await initBootstrapStorage(tmpDir);
+        try {
+          const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+          const tasks = createTaskNamespace(storage.catalog, storage.repo);
+          await tasks.create({ title: "Seed the task list", projectId });
+          for (const title of ["First", "Legacy skip", "ID skip"]) {
+            await recurring.create({ ...sunday, projectId, title });
+          }
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[1].nextDue = "2027-01-02";
+            delete doc.recurringTemplates[1].calendarNextDue;
+          });
+          await recurring.process();
+          now = new Date("2027-01-03T18:00:00Z");
+          const find = storage.repo.find.bind(storage.repo);
+          let calls = 0;
+          const spy = vi.spyOn(storage.repo, "find").mockImplementation(async (...args) => {
+            if (++calls === lookup) {
+              storage.catalog.change((doc) => {
+                doc.recurringTemplates[1].skippedDates.push("2027-01-02");
+                const last = doc.recurringTemplates[2];
+                last[`skippedTask:${generateScheduledTaskId(last.id, "2027-01-03")}`] = true;
+                if (lookup === 2) doc.recurringTemplates[0].skippedDates.push("2027-01-03");
+              });
+            }
+            return find(...args);
+          });
+          const processed = await recurring.process();
+          spy.mockRestore();
+          expect(calls).toBeGreaterThanOrEqual(lookup);
+          expect(processed).toMatchObject({
+            ok: true,
+            value: lookup === 1 ? [{ title: "First" }] : [],
+          });
+          const all = await tasks.list({ projectId });
+          if (!all.ok) throw new Error(JSON.stringify(all.error));
+          expect(all.value).toHaveLength(lookup === 1 ? 2 : 1);
         } finally {
           await storage.close();
         }

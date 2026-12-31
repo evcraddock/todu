@@ -47,6 +47,7 @@ export interface InternalTaskNamespace extends TaskNamespace {
     input: CreateTaskInput,
     taskId?: TaskId,
     templateId?: string,
+    syncGuard?: (list: TaskListDocument) => Result<void>,
   ): Promise<Result<TaskWithDetail>>;
 
   /** Expose repo for recurring template task lookup */

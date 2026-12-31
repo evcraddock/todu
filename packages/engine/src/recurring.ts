@@ -298,7 +298,13 @@ export function createRecurringNamespace(
       }
 
       // Generate the task with deterministic ID
-      return generateTaskFromTemplate(template, occurrenceDates(template, date), catalog, taskNs);
+      return generateTaskFromTemplate(
+        template,
+        occurrenceDates(template, date),
+        catalog,
+        taskNs,
+        "manual",
+      );
     },
 
     async process(): Promise<Result<Task[]>> {
@@ -364,9 +370,35 @@ async function generateTaskFromTemplate(
   dates: [string, ...string[]],
   catalog: DocHandle<CatalogDocument>,
   taskNs: ReturnType<typeof createTaskNamespace>,
+  mode: "manual" | "automatic",
 ): Promise<Result<Task>> {
   const taskIds = dates.map((day) => generateScheduledTaskId(template.id, day));
+
+  // A deletion can sync during either the lookup or the task-list load.
+  // Check again synchronously at insertion, not just against the pass's snapshot.
+  function checkOccurrence(list?: TaskListDocument): Result<void> {
+    const current = catalog.doc()?.recurringTemplates.find((row) => row.id === template.id);
+    if (
+      !current ||
+      current.paused ||
+      current.updatedAt !== template.updatedAt ||
+      current.nextDue !== template.nextDue ||
+      list?.tasks.some((task) => taskIds.includes(task.id)) ||
+      dates.some(
+        (day, i) => current.skippedDates.includes(day) || current[`skippedTask:${taskIds[i]}`],
+      )
+    ) {
+      return err(validationError("occurrence", "Occurrence is no longer pending"));
+    }
+    return ok(undefined);
+  }
+
+  const guard = mode === "automatic" ? checkOccurrence : undefined;
+  const before = guard?.();
+  if (before && !before.ok) return before;
   const existing = await findGeneratedTask(taskIds, catalog, taskNs);
+  const after = guard?.();
+  if (after && !after.ok) return after;
   if (existing) return ok(existing);
 
   // Create the task
@@ -379,7 +411,7 @@ async function generateTaskFromTemplate(
     description: template.description,
   };
 
-  const result = await taskNs.create(input, taskIds[0], template.id);
+  const result = await taskNs.create(input, taskIds[0], template.id, guard);
   if (!result.ok) return result;
 
   return ok(result.value);
@@ -401,16 +433,7 @@ async function processRecurringTemplates(
 
   async function generateUnlessSkipped(template: StoredTemplate, date: string) {
     const dates = occurrenceDates(template, date);
-    // Read the live skip list: another device may have synced a legacy deletion after repair.
-    if (
-      dates.some(
-        (day) =>
-          template.skippedDates.includes(day) ||
-          template[`skippedTask:${generateScheduledTaskId(template.id, day)}`],
-      )
-    )
-      return;
-    const result = await generateTaskFromTemplate(template, dates, catalog, taskNs);
+    const result = await generateTaskFromTemplate(template, dates, catalog, taskNs, "automatic");
     if (result.ok) created.push(result.value);
   }
 
