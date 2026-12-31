@@ -424,14 +424,14 @@ export function createTaskNamespaces(
       // Add to task list document
       const listHandle = await getOrCreateTaskListDoc(input.projectId);
       if (syncGuard) {
-        const checked = syncGuard(listHandle.doc()!);
-        if (!checked.ok) return checked;
         const liveProject = catalog.doc()?.projects.find((row) => row.id === input.projectId);
         if (
           !liveProject ||
           catalog.doc()?.taskListDocIds[input.projectId] !== listHandle.documentId
         )
           return err(validationError("syncPrecondition", "Bootstrap project changed"));
+        const checked = syncGuard(listHandle.doc()!);
+        if (!checked.ok) return checked;
         const missingActor = findMissingActorId(input.assigneeActorIds ?? []);
         if (missingActor) return err(notFound("actor", missingActor));
         const authorization = validateAuthorizedAssigneeActorIds(

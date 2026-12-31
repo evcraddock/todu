@@ -358,8 +358,9 @@ async function findGeneratedTask(
   catalog: DocHandle<CatalogDocument>,
   taskNs: ReturnType<typeof createTaskNamespace>,
 ): Promise<Task | undefined> {
-  for (const docId of Object.values(catalog.doc()?.taskListDocIds ?? {})) {
+  for (const [projectId, docId] of Object.entries(catalog.doc()?.taskListDocIds ?? {})) {
     const handle = await taskNs._repo.find<TaskListDocument>(docId as DocumentId);
+    if (catalog.doc()?.taskListDocIds[projectId] !== docId) continue;
     const existing = handle.doc()?.tasks.find((task) => taskIds.includes(task.id));
     if (existing) return existing;
   }
@@ -376,11 +377,13 @@ async function generateTaskFromTemplate(
   mode: "manual" | "automatic",
 ): Promise<Result<Task>> {
   const taskIds = dates.map((day) => generateScheduledTaskId(template.id, day));
+  const searched = catalog.doc()?.taskListDocIds ?? {};
 
   // A deletion can sync during either the lookup or the task-list load.
   // Check again synchronously at insertion, not just against the pass's snapshot.
   function checkOccurrence(list?: TaskListDocument): Result<void> {
-    const current = catalog.doc()?.recurringTemplates.find((row) => row.id === template.id);
+    const live = catalog.doc();
+    const current = live?.recurringTemplates.find((row) => row.id === template.id);
     if (
       !current ||
       current.paused ||
@@ -388,6 +391,15 @@ async function generateTaskFromTemplate(
       current.nextDue !== template.nextDue
     ) {
       return err(validationError("occurrence", "The template changed during generation"));
+    }
+    // A detached list cannot prove either presence or absence. Allow only
+    // the new destination list created and verified by the insertion path.
+    const mapped = live?.taskListDocIds ?? {};
+    if (
+      Object.keys(searched).some((id) => searched[id] !== mapped[id]) ||
+      Object.keys(mapped).some((id) => !searched[id] && !(list && id === template.projectId))
+    ) {
+      return err(validationError("occurrence", "Task lists changed during generation"));
     }
     if (
       list?.tasks.some((task) => taskIds.includes(task.id)) ||

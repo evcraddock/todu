@@ -620,6 +620,53 @@ describe("recurring templates", () => {
       },
     );
 
+    it("does not advance past a task found only in a detached task list", async () => {
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        const tasks = createTaskNamespace(storage.catalog, storage.repo);
+        const created = await recurring.create({ ...sunday, projectId });
+        if (!created.ok) throw new Error(JSON.stringify(created.error));
+        const { id } = created.value;
+        const oldId = generateScheduledTaskId(id, "2027-01-02");
+        expect(
+          (
+            await tasks.create(
+              { title: "Old Saturday", projectId, scheduledDate: "2027-01-02" },
+              oldId,
+              id,
+            )
+          ).ok,
+        ).toBe(true);
+        storage.catalog.change((doc) => {
+          doc.recurringTemplates[0].nextDue = "2027-01-02";
+          delete doc.recurringTemplates[0].calendarNextDue;
+        });
+        now = new Date("2027-01-03T18:00:00Z");
+        const find = storage.repo.find.bind(storage.repo);
+        const spy = vi.spyOn(storage.repo, "find").mockImplementationOnce(async (...args) => {
+          const old = await find(...args);
+          storage.catalog.change((doc) => {
+            delete doc.taskListDocIds[projectId];
+          });
+          await tasks.create({ title: "Replacement", projectId });
+          return old;
+        });
+        const first = await recurring.process();
+        spy.mockRestore();
+        expect(first).toEqual({ ok: true, value: [] });
+        expect(storage.catalog.doc().recurringTemplates[0].nextDue).toBe("2027-01-03");
+        expect(await recurring.process()).toMatchObject({
+          ok: true,
+          value: [{ scheduledDate: "2027-01-03", id: generateScheduledTaskId(id, "2027-01-03") }],
+        });
+        expect(storage.catalog.doc().recurringTemplates[0].nextDue).toBe("2027-01-10");
+      } finally {
+        await storage.close();
+      }
+    });
+
     it.each(["accumulate", "rollForward"] as const)(
       "retries a failed %s insertion when the task-list mapping changes",
       async (missPolicy) => {
