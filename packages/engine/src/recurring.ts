@@ -365,6 +365,9 @@ async function findGeneratedTask(
   }
 }
 
+// Only a confirmed skip or concurrent insertion permits advancement without a task.
+const occurrenceHandled = validationError("occurrence", "Occurrence was already handled");
+
 async function generateTaskFromTemplate(
   template: RecurringTemplate,
   dates: [string, ...string[]],
@@ -382,13 +385,17 @@ async function generateTaskFromTemplate(
       !current ||
       current.paused ||
       current.updatedAt !== template.updatedAt ||
-      current.nextDue !== template.nextDue ||
+      current.nextDue !== template.nextDue
+    ) {
+      return err(validationError("occurrence", "The template changed during generation"));
+    }
+    if (
       list?.tasks.some((task) => taskIds.includes(task.id)) ||
       dates.some(
         (day, i) => current.skippedDates.includes(day) || current[`skippedTask:${taskIds[i]}`],
       )
     ) {
-      return err(validationError("occurrence", "Occurrence is no longer pending"));
+      return err(occurrenceHandled);
     }
     return ok(undefined);
   }
@@ -431,12 +438,6 @@ async function processRecurringTemplates(
 
   const created: Task[] = [];
 
-  async function generateUnlessSkipped(template: StoredTemplate, date: string) {
-    const dates = occurrenceDates(template, date);
-    const result = await generateTaskFromTemplate(template, dates, catalog, taskNs, "automatic");
-    if (result.ok) created.push(result.value);
-  }
-
   for (const template of doc.recurringTemplates) {
     // Older engines could cache Saturday for a Sunday rule. Repair from the
     // stored cursor, not today, so missed occurrences remain available.
@@ -449,38 +450,27 @@ async function processRecurringTemplates(
       continue;
     }
 
-    let currentNextDue = firstDue;
-
-    if (getMissPolicy(template) === "rollForward") {
-      const latestDue = latestDueOccurrenceOnOrBefore(template, currentNextDue, today);
-
-      await generateUnlessSkipped(template, latestDue);
+    // Both policies advance only past handled occurrences. A failed insert
+    // leaves the pending date available for retry, without blocking other templates.
+    let currentNextDue =
+      getMissPolicy(template) === "rollForward"
+        ? latestDueOccurrenceOnOrBefore(template, firstDue, today)
+        : firstDue;
+    while (currentNextDue <= today) {
+      const dates = occurrenceDates(template, currentNextDue);
+      const result = await generateTaskFromTemplate(template, dates, catalog, taskNs, "automatic");
+      if (result.ok) created.push(result.value);
+      else if (result.error !== occurrenceHandled) break;
 
       const next = nextOccurrence(
         template.schedule,
         template.startDate,
         template.timezone,
-        latestDue,
+        currentNextDue,
         template.endDate,
       );
-
-      currentNextDue = next ?? latestDue;
-    } else {
-      // Generate tasks for all due dates (catch-up)
-      while (currentNextDue <= today) {
-        await generateUnlessSkipped(template, currentNextDue);
-
-        const next = nextOccurrence(
-          template.schedule,
-          template.startDate,
-          template.timezone,
-          currentNextDue,
-          template.endDate,
-        );
-
-        if (!next) break;
-        currentNextDue = next;
-      }
+      if (!next) break;
+      currentNextDue = next;
     }
 
     saveNextDue(catalog, template, currentNextDue);

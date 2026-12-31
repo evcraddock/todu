@@ -620,6 +620,48 @@ describe("recurring templates", () => {
       },
     );
 
+    it.each(["accumulate", "rollForward"] as const)(
+      "retries a failed %s insertion when the task-list mapping changes",
+      async (missPolicy) => {
+        await todu.close();
+        const storage = await initBootstrapStorage(tmpDir);
+        try {
+          const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+          const tasks = createTaskNamespace(storage.catalog, storage.repo);
+          await tasks.create({ title: "Seed the task list", projectId });
+          await recurring.create({ ...sunday, projectId, missPolicy });
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[0].nextDue = "2027-01-02";
+            delete doc.recurringTemplates[0].calendarNextDue;
+          });
+          now = new Date("2027-01-03T18:00:00Z");
+          const find = storage.repo.find.bind(storage.repo);
+          let calls = 0;
+          const spy = vi.spyOn(storage.repo, "find").mockImplementation(async (...args) => {
+            if (++calls === 2) {
+              storage.catalog.change((doc) => {
+                delete doc.taskListDocIds[projectId];
+              });
+            }
+            return find(...args);
+          });
+          const first = await recurring.process();
+          spy.mockRestore();
+          expect(calls).toBeGreaterThanOrEqual(2);
+          expect(first).toEqual({ ok: true, value: [] });
+          expect(storage.catalog.doc().recurringTemplates[0].nextDue).toBe("2027-01-03");
+          expect(await recurring.process()).toMatchObject({
+            ok: true,
+            value: [{ scheduledDate: "2027-01-03" }],
+          });
+          expect(storage.catalog.doc().recurringTemplates[0].nextDue).toBe("2027-01-10");
+          expect(await recurring.process()).toEqual({ ok: true, value: [] });
+        } finally {
+          await storage.close();
+        }
+      },
+    );
+
     it.each([1, 2])(
       "honors deletions synced during task lookup %i of an active pass",
       async (lookup) => {
