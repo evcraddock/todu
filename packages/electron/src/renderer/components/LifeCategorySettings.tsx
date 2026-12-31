@@ -37,9 +37,9 @@ export function LifeCategorySettings() {
     >
       <h3 className="section-title">Life categories</h3>
       <p className="settings-hint">
-        Choose the categories and their order for weekly and quarterly planning. Use Edit goals to
-        pick up new categories in an open quarter. Closed quarters keep their original categories
-        and order.
+        Choose the categories and their order for weekly and quarterly planning. Quarterly drafts
+        follow these settings until you finish the plan. After that, you can edit goals but can’t
+        add or remove categories from that plan.
       </p>
       <ol className="life-category-list">
         {categories.map((category, index) => (

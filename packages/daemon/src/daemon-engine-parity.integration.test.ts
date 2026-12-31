@@ -82,6 +82,37 @@ describe("daemon vs engine parity", () => {
     expect((await get("2027-Q2")).result).toBeNull();
   });
 
+  it("fixes category membership on the first quarter save but permits reordering and goal edits", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const period = "2031-Q1";
+    const save = (input: unknown) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: "edit-quarter",
+        method: "planning.saveQuarter",
+        params: { period, input },
+      });
+    const music = { id: "music", name: "Music" };
+    const work = { id: "work", name: "Work" };
+    const family = { id: "family", name: "Family" };
+    const plan = { focusProjects: [], goals: [], lifeCategories: [music, work] };
+    expect((await save(plan)).error).toBeUndefined();
+    const edited = {
+      ...plan,
+      lifeCategories: [work, music],
+      goals: [{ ...music, outcome: "Record a demo", success: "Publish the recording" }],
+    };
+    expect((await save(edited)).error).toBeUndefined();
+    for (const lifeCategories of [undefined, [music], [work, family], [music, work, family]]) {
+      expect((await save({ ...edited, lifeCategories })).error?.code).toBe("VALIDATION_ERROR");
+    }
+    const saved = await sendRequest(runtime.config().socketPath, {
+      id: "get-quarter",
+      method: "planning.getQuarter",
+      params: { period },
+    });
+    expect(saved.result).toEqual(edited);
+  });
+
   it("persists the original review separately from the current and next quarter plans", async () => {
     if (!runtime) throw new Error("Missing daemon runtime");
     const call = (method: string, params: Record<string, unknown>) =>

@@ -617,6 +617,34 @@ function readQuarterDraft(quarter: string): QuarterDraft | null {
     : null;
 }
 
+function planningCategories(plan: QuarterPlanInput | null, locked: boolean) {
+  if (!plan) return readLifeCategories();
+  const saved = categoriesForPlan(plan);
+  return locked ? saved : orderLifeCategories(saved, readLifeCategories());
+}
+
+/** Match by ID across Settings changes. Keep the nearest valid slot if the category was removed. */
+function categoryStep(
+  position: {
+    screen: QuarterReviewScreen;
+    step: number;
+    lifeCategories?: LifeCategory[];
+    focusIds: string[] | null;
+  },
+  next: LifeCategory[],
+  reviewPlan: QuarterPlanInput | null,
+) {
+  const { screen, step, lifeCategories, focusIds } = position;
+  // A lookback with its own plan uses that quarter's projects and categories.
+  const usingSettings = (screen === "went-well" || screen === "improve") && !reviewPlan;
+  if (screen !== "planning" && !usingSettings) return step;
+  const projectCount = screen === "planning" ? (focusIds?.length ?? 0) : 0;
+  if (step < projectCount) return step;
+  const id = lifeCategories?.[step - projectCount]?.id;
+  const index = next.findIndex((category) => category.id === id);
+  return index < 0 ? Math.min(step, projectCount + next.length - 1) : projectCount + index;
+}
+
 function QuarterPreview({
   quarterKey,
   canReview,
@@ -637,12 +665,6 @@ function QuarterPreview({
   const [screen, setScreen] = useState<QuarterReviewScreen>("unplanned");
   const [step, setStep] = useState(0);
   const [lifeCategories, setLifeCategories] = useState(readLifeCategories);
-  const [configuredCategories, setConfiguredCategories] = useState(readLifeCategories);
-  useEffect(() => {
-    const refresh = () => setConfiguredCategories(readLifeCategories());
-    window.addEventListener(LIFE_CATEGORIES_CHANGED, refresh);
-    return () => window.removeEventListener(LIFE_CATEGORIES_CHANGED, refresh);
-  }, []);
   const [reflectionForPlan, setReflectionForPlan] = useState(false);
   const [impression, setImpression] = useState("");
   const [goals, setGoals] = useState<Record<string, { outcome: string; success: string }>>({});
@@ -699,7 +721,6 @@ function QuarterPreview({
         if (plan) {
           const ids = plan.focusProjects.map((project) => project.id);
           setSavedPlan(plan);
-          setLifeCategories(categoriesForPlan(plan));
           setFocusIds(ids);
           setDraftFocusIds(ids);
           setGoals(
@@ -712,15 +733,17 @@ function QuarterPreview({
         const draft = readQuarterDraft(quarterKey);
         // A concurrent review may have locked an old plan since this device started editing.
         const locked = Boolean(plan && canReview && isQuarterReviewComplete(currentNotes.value));
+        const categories = planningCategories(plan, locked);
+        setLifeCategories(categories);
         if (draft && !(locked && (draft.screen === "goals" || draft.screen === "planning"))) {
           setScreen(draft.screen);
-          setStep(draft.step);
-          if (draft.lifeCategories?.length) setLifeCategories(draft.lifeCategories);
+          const reviewPlan = draft.reflectionForPlan ? prior.value : plan;
+          setStep(categoryStep(draft, categories, reviewPlan));
           setReflectionForPlan(draft.reflectionForPlan);
           setImpression(draft.impression);
           setNotes(draft.notes);
           setCompleted(draft.completed);
-          setGoals(draft.goals);
+          setGoals((saved) => ({ ...saved, ...draft.goals }));
           setDraftFocusIds(draft.draftFocusIds);
           setFocusIds(draft.focusIds);
           setProjectFilter(draft.projectFilter);
@@ -793,6 +816,19 @@ function QuarterPreview({
   ];
   const walkthrough = screen === "went-well" || screen === "improve" ? screen : null;
   const reviewPlan = reflectionForPlan ? priorPlan : savedPlan;
+  useEffect(() => {
+    if (!loaded) return;
+    const refresh = () => {
+      const categories = planningCategories(savedPlan, planLocked);
+      setStep((step) =>
+        categoryStep({ screen, step, lifeCategories, focusIds }, categories, reviewPlan),
+      );
+      setLifeCategories(categories);
+    };
+    window.addEventListener(LIFE_CATEGORIES_CHANGED, refresh);
+    return () => window.removeEventListener(LIFE_CATEGORIES_CHANGED, refresh);
+  }, [loaded, savedPlan, planLocked, screen, reviewPlan, focusIds, lifeCategories]);
+
   const reviewProjects = reviewPlan?.focusProjects ?? [];
   const reviewCategories = reviewPlan ? categoriesForPlan(reviewPlan) : lifeCategories;
   const reviewAreas = [
@@ -856,7 +892,6 @@ function QuarterPreview({
                       : area.name;
 
   function startReview(forPlan: boolean) {
-    if (screen === "unplanned") setLifeCategories(readLifeCategories());
     setReflectionForPlan(forPlan);
     const review = forPlan ? priorReview : currentReview;
     setCompleted({ "went-well": Boolean(review), improve: Boolean(review) });
@@ -974,6 +1009,7 @@ function QuarterPreview({
         return;
       }
       setSavedPlan(input);
+      setLifeCategories(planningCategories(input, planLocked));
       setScreen("plan");
     } catch {
       setSaveError(true);
@@ -998,7 +1034,8 @@ function QuarterPreview({
         </button>
       </section>
     );
-  if (!loaded) return <p role="status">Loading quarter plan…</p>;
+  if (!loaded || (screen === "planning" && isLoading && focusIds?.length))
+    return <p role="status">Loading quarter plan…</p>;
 
   function start(which: "went-well" | "improve") {
     setStep(0);
@@ -1287,11 +1324,7 @@ function QuarterPreview({
           <>
             <QuarterPlanReport
               focusProjects={savedPlan?.focusProjects ?? focusProjects}
-              sections={
-                planLocked
-                  ? lifeCategories
-                  : orderLifeCategories(lifeCategories, configuredCategories)
-              }
+              sections={planLocked && savedPlan ? categoriesForPlan(savedPlan) : lifeCategories}
               goals={goals}
             />
             <div className="quarter-suggestion-actions">
@@ -1308,22 +1341,7 @@ function QuarterPreview({
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => {
-                      const ids = new Set(lifeCategories.map(({ id }) => id));
-                      const names = new Set(lifeCategories.map(({ name }) => name.toLowerCase()));
-                      const preferences = readLifeCategories();
-                      const added = preferences.filter(
-                        ({ id, name }) => !ids.has(id) && !names.has(name.toLowerCase()),
-                      );
-                      const ordered = orderLifeCategories(
-                        [...lifeCategories, ...added],
-                        preferences,
-                      );
-                      setLifeCategories(ordered);
-                      setStep(
-                        added.length
-                          ? focusProjects.length + ordered.findIndex(({ id }) => id === added[0].id)
-                          : 0,
-                      );
+                      setStep(0);
                       setScreen("planning");
                     }}
                   >

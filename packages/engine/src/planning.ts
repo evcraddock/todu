@@ -319,9 +319,11 @@ export function createPlanningNamespace(
       const now = new Date();
       const currentQuarter = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`;
       const current = catalog.doc();
+      const key = `quarterPlan:${period}` as const;
+      const existing = current[key];
       if (
         period < currentQuarter &&
-        current[`quarterPlan:${period}`] &&
+        existing &&
         isQuarterReviewComplete(current[`quarterReview:${period}`])
       ) {
         return err(
@@ -333,13 +335,34 @@ export function createPlanningNamespace(
       }
       const plan = parsePlan(input);
       if (!plan) return err(validationError("input", "Invalid quarterly plan"));
+      // A stale editor must not replace the first saved category list. Order may change.
+      const savedCategories = existing?.lifeCategories;
+      if (savedCategories) {
+        const ids = new Set(plan.lifeCategories?.map(({ id }) => id));
+        if (ids.size !== savedCategories.length || savedCategories.some(({ id }) => !ids.has(id))) {
+          return err(
+            validationError(
+              "lifeCategories",
+              "A finished plan’s categories cannot be added or removed.",
+            ),
+          );
+        }
+      }
+      let written: QuarterPlanInput | undefined;
       try {
         catalog.change((doc) => {
-          doc[`quarterPlan:${period}`] = plan;
+          doc[key] = plan;
         });
+        written = catalog.doc()[key];
         await flush();
         return ok(null);
       } catch {
+        // A failed first save must not freeze the draft. Never undo a concurrent replacement.
+        if (!existing && written && catalog.doc()[key] === written) {
+          catalog.change((doc) => {
+            delete doc[key];
+          });
+        }
         return err(storageError("Could not persist the quarterly plan"));
       }
     },
