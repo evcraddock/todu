@@ -15,9 +15,11 @@ import {
   type RecurringTemplate,
   type Result,
   type Task,
+  type TaskId,
   type TaskListDocument,
   type UpdateRecurringInput,
   validateCreateRecurringInput,
+  validateTimezone,
   validateUpdateRecurringInput,
   validationError,
 } from "@todu/core";
@@ -316,6 +318,18 @@ export interface UpcomingOccurrence {
 // Task generation from templates
 // ============================================================================
 
+async function findGeneratedTask(
+  taskId: TaskId,
+  catalog: DocHandle<CatalogDocument>,
+  taskNs: ReturnType<typeof createTaskNamespace>,
+): Promise<Task | undefined> {
+  for (const docId of Object.values(catalog.doc()?.taskListDocIds ?? {})) {
+    const handle = await taskNs._repo.find<TaskListDocument>(docId as DocumentId);
+    const existing = handle.doc()?.tasks.find((task) => task.id === taskId);
+    if (existing) return existing;
+  }
+}
+
 async function generateTaskFromTemplate(
   template: RecurringTemplate,
   date: string,
@@ -324,18 +338,8 @@ async function generateTaskFromTemplate(
 ): Promise<Result<Task>> {
   const taskId = generateScheduledTaskId(template.id, date);
 
-  // Check if task already exists
-  const doc = catalog.doc();
-  if (doc) {
-    for (const docId of Object.values(doc.taskListDocIds)) {
-      const handle = await taskNs._repo.find<TaskListDocument>(docId as DocumentId);
-      const listDoc = handle.doc();
-      if (listDoc) {
-        const existing = listDoc.tasks.find((t) => t.id === taskId);
-        if (existing) return ok(existing);
-      }
-    }
-  }
+  const existing = await findGeneratedTask(taskId, catalog, taskNs);
+  if (existing) return ok(existing);
 
   // Create the task
   const input: CreateTaskInput = {
@@ -370,9 +374,10 @@ async function processRecurringTemplates(
   for (const template of doc.recurringTemplates) {
     // Older engines could cache Saturday for a Sunday rule. Repair from the
     // stored cursor, not today, so missed occurrences remain available.
-    const firstDue = alignedNextDue(template);
-    if (!firstDue) continue;
+    if (validateTimezone(template.timezone)) continue;
     const today = todayInTimezone(template.timezone);
+    const firstDue = await alignedNextDue(template, today, catalog, taskNs);
+    if (!firstDue) continue;
     if (template.paused || firstDue > today) {
       saveNextDue(catalog, template, firstDue);
       continue;
@@ -476,20 +481,38 @@ function dueOnOrAfter(
   return nextOccurrences(schedule, startDate, timezone, date, 1, endDate)[0];
 }
 
-function alignedNextDue(template: RecurringTemplate): string | undefined {
+async function alignedNextDue(
+  template: RecurringTemplate,
+  today: string,
+  catalog: DocHandle<CatalogDocument>,
+  taskNs: ReturnType<typeof createTaskNamespace>,
+): Promise<string | undefined> {
   const { nextDue, startDate, timezone, schedule, endDate } = template;
   const forward = dueOnOrAfter(template, nextDue);
-  if (forward === nextDue) return nextDue;
-
-  // East of UTC the old engine could return Monday for a Sunday rule.
-  // Only rewind when the old fixed UTC hour reproduces that exact shift.
   const previous = shiftDate(nextDue, -1);
+  // A valid cursor may still mask a pending Sunday if Monday is also scheduled.
+  // Never infer historical backlog from an otherwise valid cursor.
   if (
-    isScheduledDate(schedule, startDate, timezone, previous, endDate) &&
-    legacyOccurrenceDate(startDate, timezone, previous) === nextDue
+    forward === nextDue &&
+    (previous < today || template.skippedDates.includes(previous) || !/(?:^|;)BY/i.test(schedule))
+  ) {
+    return nextDue;
+  }
+
+  // Only rewind when the old fixed UTC hour reproduces that exact shift.
+  if (
+    !isScheduledDate(schedule, startDate, timezone, previous, endDate) ||
+    legacyOccurrenceDate(startDate, timezone, previous) !== nextDue
   )
-    return previous;
-  return forward;
+    return forward;
+
+  if (
+    forward === nextDue &&
+    (await findGeneratedTask(generateScheduledTaskId(template.id, previous), catalog, taskNs))
+  ) {
+    return nextDue;
+  }
+  return previous;
 }
 
 function saveNextDue(

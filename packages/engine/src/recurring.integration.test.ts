@@ -533,6 +533,46 @@ describe("recurring templates", () => {
       },
     );
 
+    it("recovers a Sydney Sunday hidden by Monday without replaying processed dates", async () => {
+      vi.setSystemTime(new Date("2026-10-22T01:00:00Z"));
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        const input = {
+          ...sunday,
+          projectId,
+          schedule: "FREQ=WEEKLY;BYDAY=SU,MO",
+          timezone: "Australia/Sydney",
+        };
+        await recurring.create(input);
+        await recurring.create(input);
+        storage.catalog.change((doc) => {
+          doc.recurringTemplates[0].nextDue = "2026-10-26";
+          doc.recurringTemplates[1].nextDue = "2026-10-26";
+          doc.recurringTemplates[1].skippedDates.push("2026-10-25");
+        });
+        const cursors = () => storage.catalog.doc().recurringTemplates.map((t) => t.nextDue);
+        expect(await recurring.process()).toEqual({ ok: true, value: [] });
+        expect(cursors()).toEqual(["2026-10-25", "2026-10-26"]);
+        vi.setSystemTime(new Date("2026-10-25T01:00:00Z"));
+        expect(await recurring.process()).toMatchObject({
+          ok: true,
+          value: [{ scheduledDate: "2026-10-25" }],
+        });
+        expect(await recurring.process()).toEqual({ ok: true, value: [] });
+        expect(cursors()).toEqual(["2026-10-26", "2026-10-26"]);
+        vi.setSystemTime(new Date("2026-10-26T01:00:00Z"));
+        await recurring.create(input);
+        expect(await recurring.process()).toMatchObject({
+          ok: true,
+          value: Array.from({ length: 3 }, () => ({ scheduledDate: "2026-10-26" })),
+        });
+      } finally {
+        await storage.close();
+      }
+    });
+
     it("does not let an invalid paused rule prevent processing a healthy template", async () => {
       const broken = await todu.recurring.create({ ...sunday, projectId });
       if (!broken.ok) throw new Error(JSON.stringify(broken.error));
