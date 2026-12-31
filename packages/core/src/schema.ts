@@ -71,10 +71,13 @@ export interface CatalogDocument {
   /** Legacy map of note ID → notes partition key retained for migration compatibility */
   noteBucketByNoteId: Record<string, string>;
 
-  /** The optional marker identifies the exact cursor written by calendar-date scheduling.
-   * An older writer can change `nextDue` without knowing about this field.
-   */
-  recurringTemplates: (RecurringTemplate & { calendarNextDue?: string })[];
+  /** Internal scheduling metadata is not part of the public template. */
+  recurringTemplates: (RecurringTemplate & {
+    /** An older writer can change `nextDue` without updating this marker. */
+    calendarNextDue?: string;
+    /** Only schedules inherited from the old engine can have shifted task IDs. */
+    legacyOccurrenceIds?: boolean;
+  })[];
 
   /** Automerge document ID for the shared integration binding registry */
   integrationRegistryDocId?: string;

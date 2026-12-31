@@ -39,6 +39,8 @@ import type { RecurringNamespace } from "./todu.js";
 // Recurring template namespace — CRUD + task generation
 // ============================================================================
 
+type StoredTemplate = CatalogDocument["recurringTemplates"][number];
+
 export function createRecurringNamespace(
   catalog: DocHandle<CatalogDocument>,
   repo: Repo,
@@ -141,8 +143,10 @@ export function createRecurringNamespace(
         if (!project) return err(notFound("project", input.projectId));
       }
 
-      const scheduleChanged = input.schedule !== undefined || input.timezone !== undefined;
       const current = doc.recurringTemplates[index];
+      const scheduleChanged =
+        (input.schedule !== undefined && input.schedule !== current.schedule) ||
+        (input.timezone !== undefined && input.timezone !== current.timezone);
       const resuming = current.paused && input.paused === false;
       let next: string | undefined;
       if (scheduleChanged || resuming) {
@@ -168,10 +172,7 @@ export function createRecurringNamespace(
         if (input.endDate !== undefined) t.endDate = input.endDate;
         if (input.missPolicy !== undefined) t.missPolicy = input.missPolicy;
         if (input.paused !== undefined) t.paused = input.paused;
-        if (next) {
-          t.nextDue = next;
-          t.calendarNextDue = next;
-        }
+        if (next) recordCalendarDate(t, next, scheduleChanged);
         t.updatedAt = new Date().toISOString();
       });
 
@@ -221,8 +222,7 @@ export function createRecurringNamespace(
 
       catalog.change((doc) => {
         doc.recurringTemplates[index].paused = false;
-        doc.recurringTemplates[index].nextDue = next;
-        doc.recurringTemplates[index].calendarNextDue = next;
+        recordCalendarDate(doc.recurringTemplates[index], next);
         doc.recurringTemplates[index].updatedAt = new Date().toISOString();
       });
 
@@ -324,7 +324,19 @@ export interface UpcomingOccurrence {
 // Task generation from templates
 // ============================================================================
 
-function occurrenceDates(template: RecurringTemplate, date: string): [string, ...string[]] {
+function hasLegacyIds(template: StoredTemplate): boolean {
+  return template.legacyOccurrenceIds === true || template.calendarNextDue !== template.nextDue;
+}
+
+function recordCalendarDate(template: StoredTemplate, date: string, scheduleChanged = false) {
+  if (scheduleChanged) delete template.legacyOccurrenceIds;
+  else if (hasLegacyIds(template)) template.legacyOccurrenceIds = true;
+  if (template.nextDue !== date) template.nextDue = date;
+  template.calendarNextDue = date;
+}
+
+function occurrenceDates(template: StoredTemplate, date: string): [string, ...string[]] {
+  if (!hasLegacyIds(template)) return [date];
   const { schedule, startDate, timezone } = template;
   // A shifted date that is itself scheduled has its own identity. Never
   // collapse two valid adjacent weekdays into a single task.
@@ -386,7 +398,7 @@ async function processRecurringTemplates(
 
   const created: Task[] = [];
 
-  async function generateUnlessSkipped(template: RecurringTemplate, date: string) {
+  async function generateUnlessSkipped(template: StoredTemplate, date: string) {
     const dates = occurrenceDates(template, date);
     if (dates.some((day) => template.skippedDates.includes(day))) return;
     const result = await generateTaskFromTemplate(template, dates, catalog, taskNs);
@@ -498,7 +510,7 @@ function dueOnOrAfter(
 }
 
 async function alignedNextDue(
-  template: CatalogDocument["recurringTemplates"][number],
+  template: StoredTemplate,
   today: string,
   catalog: DocHandle<CatalogDocument>,
   taskNs: ReturnType<typeof createTaskNamespace>,
@@ -537,7 +549,7 @@ async function alignedNextDue(
 
 function saveNextDue(
   catalog: DocHandle<CatalogDocument>,
-  template: CatalogDocument["recurringTemplates"][number],
+  template: StoredTemplate,
   nextDue: string,
 ): void {
   // Repairing Sunday and advancing to Monday can finish on the original date.
@@ -550,8 +562,7 @@ function saveNextDue(
       current.nextDue === template.nextDue &&
       current.updatedAt === template.updatedAt
     ) {
-      if (current.nextDue !== nextDue) current.nextDue = nextDue;
-      current.calendarNextDue = nextDue;
+      recordCalendarDate(current, nextDue);
     }
   });
 }

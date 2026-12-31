@@ -560,52 +560,86 @@ describe("recurring templates", () => {
       },
     );
 
-    it("preserves legacy Saturday task IDs and skips after repairing to Sunday", async () => {
-      await todu.close();
-      const storage = await initBootstrapStorage(tmpDir);
-      try {
-        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
-        const tasks = createTaskNamespace(storage.catalog, storage.repo);
-        for (const missPolicy of ["accumulate", "rollForward"] as const) {
-          await recurring.create({ ...sunday, projectId, missPolicy });
+    it.each([
+      ["America/Chicago", sunday.schedule],
+      ["Europe/Berlin", "FREQ=WEEKLY"],
+    ])(
+      "preserves legacy Saturday task IDs and skips after repairing to Sunday in %s",
+      async (timezone, rule) => {
+        await todu.close();
+        const storage = await initBootstrapStorage(tmpDir);
+        try {
+          const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+          const tasks = createTaskNamespace(storage.catalog, storage.repo);
+          for (const missPolicy of ["accumulate", "rollForward"] as const) {
+            await recurring.create({ ...sunday, projectId, missPolicy, timezone, schedule: rule });
+          }
+          const [existing, skipped] = storage.catalog.doc().recurringTemplates;
+          // Seed the old deterministic Saturday IDs using the same task generation path.
+          storage.catalog.change((doc) => {
+            for (const t of doc.recurringTemplates) t.schedule = "FREQ=WEEKLY;BYDAY=SA";
+          });
+          const original = await recurring.generate(existing.id, "2027-01-02");
+          const deleted = await recurring.generate(skipped.id, "2027-01-02");
+          if (!original.ok || !deleted.ok) throw new Error("Could not seed Saturday tasks");
+          expect((await tasks.update(original.value.id, { scheduledDate: "2027-01-03" })).ok).toBe(
+            true,
+          );
+          expect((await tasks.delete(deleted.value.id)).ok).toBe(true);
+          storage.catalog.change((doc) => {
+            for (const t of doc.recurringTemplates) {
+              t.schedule = rule;
+              t.nextDue = "2027-01-02";
+              delete t.calendarNextDue;
+            }
+          });
+          expect(await recurring.process()).toEqual({ ok: true, value: [] });
+          now = new Date("2027-01-03T18:00:00Z");
+          expect((await recurring.process()).ok).toBe(true);
+          expect(await recurring.generate(existing.id, "2027-01-03")).toMatchObject({
+            ok: true,
+            value: { id: original.value.id },
+          });
+          expect(await tasks.list({ projectId })).toMatchObject({
+            ok: true,
+            value: [{ id: original.value.id, scheduledDate: "2027-01-03" }],
+          });
+          expect(storage.catalog.doc().recurringTemplates.map((t) => t.nextDue)).toEqual([
+            "2027-01-10",
+            "2027-01-10",
+          ]);
+        } finally {
+          await storage.close();
         }
-        const [existing, skipped] = storage.catalog.doc().recurringTemplates;
-        // Seed the old deterministic Saturday IDs using the same task generation path.
-        storage.catalog.change((doc) => {
-          for (const t of doc.recurringTemplates) t.schedule = "FREQ=WEEKLY;BYDAY=SA";
+      },
+    );
+
+    it("keeps genuine Saturdays separate after a change to Sunday", async () => {
+      now = new Date("2027-01-02T18:00:00Z");
+      for (const title of ["Kept Saturday", "Deleted Saturday"]) {
+        await todu.recurring.create({
+          ...sunday,
+          projectId,
+          title,
+          schedule: "FREQ=WEEKLY;BYDAY=SA",
         });
-        const original = await recurring.generate(existing.id, "2027-01-02");
-        const deleted = await recurring.generate(skipped.id, "2027-01-02");
-        if (!original.ok || !deleted.ok) throw new Error("Could not seed Saturday tasks");
-        expect((await tasks.update(original.value.id, { scheduledDate: "2027-01-03" })).ok).toBe(
+      }
+      const saturday = await todu.recurring.process();
+      if (!saturday.ok) throw new Error(JSON.stringify(saturday.error));
+      expect(saturday.value).toHaveLength(2);
+      expect((await todu.task.delete(saturday.value[1].id)).ok).toBe(true);
+      const templates = await todu.recurring.list();
+      if (!templates.ok) throw new Error(JSON.stringify(templates.error));
+      for (const template of templates.value) {
+        expect((await todu.recurring.update(template.id, { schedule: sunday.schedule })).ok).toBe(
           true,
         );
-        expect((await tasks.delete(deleted.value.id)).ok).toBe(true);
-        storage.catalog.change((doc) => {
-          for (const t of doc.recurringTemplates) {
-            t.schedule = sunday.schedule;
-            t.nextDue = "2027-01-02";
-            delete t.calendarNextDue;
-          }
-        });
-        expect(await recurring.process()).toEqual({ ok: true, value: [] });
-        now = new Date("2027-01-03T18:00:00Z");
-        expect((await recurring.process()).ok).toBe(true);
-        expect(await recurring.generate(existing.id, "2027-01-03")).toMatchObject({
-          ok: true,
-          value: { id: original.value.id },
-        });
-        expect(await tasks.list({ projectId })).toMatchObject({
-          ok: true,
-          value: [{ id: original.value.id, scheduledDate: "2027-01-03" }],
-        });
-        expect(storage.catalog.doc().recurringTemplates.map((t) => t.nextDue)).toEqual([
-          "2027-01-10",
-          "2027-01-10",
-        ]);
-      } finally {
-        await storage.close();
       }
+      now = new Date("2027-01-03T18:00:00Z");
+      expect(await todu.recurring.process()).toMatchObject({
+        ok: true,
+        value: [{ scheduledDate: "2027-01-03" }, { scheduledDate: "2027-01-03" }],
+      });
     });
 
     it("recovers a Sydney Sunday hidden by Monday without replaying processed dates", async () => {

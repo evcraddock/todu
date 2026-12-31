@@ -59,13 +59,18 @@ export function legacyOccurrenceDates(
     const midnight = new Date(`${startDate}T00:00:00Z`);
     const offset = localCalendarFields(midnight, timezone).getTime() - midnight.getTime();
     const dtstart = new Date(midnight.getTime() - offset);
-    const legacy = new RRule({ ...RRule.parseString(rule), dtstart });
+    const options = RRule.parseString(rule);
+    const legacy = new RRule({ ...options, dtstart });
     if (!Number.isSafeInteger(legacy.options.interval) || legacy.options.interval < 1) return [];
 
+    // Without a date selector the old rule inherited its day from the UTC
+    // anchor, which can be the previous date east of Greenwich.
+    const implicitDay = !/(?:^|;)BY(?:DAY|MONTHDAY|YEARDAY|WEEKNO|EASTER)=/i.test(rule);
+    const utcDay = implicitDay && dtstart < midnight ? shiftDate(date, -1) : date;
     // Explicit BYHOUR/BYMINUTE values override the start's default UTC time.
     const matches = legacy.between(
-      new Date(`${date}T00:00:00Z`),
-      new Date(`${date}T23:59:59.999Z`),
+      new Date(`${utcDay}T00:00:00Z`),
+      new Date(`${utcDay}T23:59:59.999Z`),
       true,
     );
     return [
