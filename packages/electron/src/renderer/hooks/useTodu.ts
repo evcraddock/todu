@@ -134,12 +134,18 @@ export function useWeekPlan(weekStart: string) {
   });
 }
 
-export function useProjects(
-  filter?: ProjectFilter,
-  options?: { refetchOnMount?: "always"; networkMode?: "always" },
-) {
+// Keep project invalidation, but don't inherit a paused online-only request from another view.
+export function useQuarterProjects(filter?: ProjectFilter) {
   return useQuery({
-    ...options,
+    queryKey: [...queryKeys.projects, "quarter", filter ?? null],
+    queryFn: async () => unwrap(await window.todu.project.list(filter)),
+    networkMode: "always",
+    refetchOnMount: "always",
+  });
+}
+
+export function useProjects(filter?: ProjectFilter) {
+  return useQuery({
     queryKey: filter ? [...queryKeys.projects, filter] : queryKeys.projects,
     queryFn: async () => unwrap(await window.todu.project.list(filter)),
   });

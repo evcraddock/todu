@@ -1435,7 +1435,7 @@ describe("Planning navigation", () => {
   it.each([false, true])(
     "waits for the full list despite a successful filtered search (cached: %s)",
     async (cached) => {
-      if (cached) queryClient.setQueryData(["projects"], []);
+      if (cached) queryClient.setQueryData(["projects", "quarter", null], []);
       const key = "todu:quarter-workflow:v1:2030-Q1";
       localStorage.setItem("todu:plan-quarter-selection", "2030-Q1");
       localStorage.setItem(
@@ -1496,6 +1496,7 @@ describe("Planning navigation", () => {
         goals: { demo: { outcome: "Keep this project", success: "" } },
       }),
     );
+    queryClient.setQueryData(["projects", "quarter", null], []);
     queryClient.setQueryData(["projects"], []);
     vi.mocked(window.todu.project.list).mockResolvedValue({
       ok: true,
@@ -1514,6 +1515,12 @@ describe("Planning navigation", () => {
     const wasOnline = onlineManager.isOnline();
     onlineManager.setOnline(false);
     try {
+      void queryClient.prefetchQuery({
+        queryKey: ["projects"],
+        staleTime: 0,
+        queryFn: async () => [],
+      });
+      expect(queryClient.getQueryState(["projects"])?.fetchStatus).toBe("paused");
       render(<App />);
       await screen.findByRole("heading", { name: "Focus Projects · Demo" });
       expect(screen.getByText("Keep this project")).toBeTruthy();
@@ -1526,7 +1533,7 @@ describe("Planning navigation", () => {
   it.each([false, true])(
     "keeps the project step and draft intact until retry (cached: %s)",
     async (cached) => {
-      if (cached) queryClient.setQueryData(["projects"], []);
+      if (cached) queryClient.setQueryData(["projects", "quarter", null], []);
       const key = "todu:quarter-workflow:v1:2030-Q4";
       const draft = JSON.stringify({
         screen: "planning",

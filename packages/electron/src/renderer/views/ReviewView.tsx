@@ -14,7 +14,7 @@ import { PlanReviewTabs } from "../components/PlanReviewTabs.js";
 import { QuarterPlanReport } from "../components/QuarterPlanReport.js";
 import { QuarterReviewReport, splitQuarterReview } from "../components/QuarterReviewReport.js";
 import { WeeklyWorkflow } from "../components/WeeklyWorkflow.js";
-import { useProjects, useTasks } from "../hooks/useTodu.js";
+import { useProjects, useQuarterProjects, useTasks } from "../hooks/useTodu.js";
 import {
   categoriesForPlan,
   LIFE_CATEGORIES_CHANGED,
@@ -669,7 +669,7 @@ function QuarterPreview({
     isError: projectsFailed,
     fetchStatus: projectFetchStatus,
     refetch: reloadProjects,
-  } = useProjects(undefined, { refetchOnMount: "always", networkMode: "always" });
+  } = useQuarterProjects();
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>({ priority: "high" });
   const hasProjectFilter = Boolean(
     projectFilter.search || projectFilter.status || projectFilter.priority,
@@ -678,9 +678,7 @@ function QuarterPreview({
     data: matchingProjects,
     isLoading: isProjectSearchLoading,
     isError: isProjectSearchError,
-  } = useProjects(screen === "goals" && hasProjectFilter ? projectFilter : undefined, {
-    networkMode: "always",
-  });
+  } = useQuarterProjects(screen === "goals" && hasProjectFilter ? projectFilter : undefined);
   const [draftFocusIds, setDraftFocusIds] = useState<string[]>([]);
   const [focusIds, setFocusIds] = useState<string[] | null>(null);
   const [savedPlan, setSavedPlan] = useState<QuarterPlanInput | null>(null);
