@@ -1,8 +1,4 @@
-import {
-  validateRRule as coreValidateRRule,
-  type ValidationError,
-  validationError,
-} from "@todu/core";
+import { validateRRule, validateTimezone } from "@todu/core";
 
 // rrule is CJS. Node wraps it in { default: ... }, Bun resolves ESM named exports.
 // Use namespace import and unwrap at runtime to support both.
@@ -12,59 +8,43 @@ import * as rruleNs from "rrule";
 const rruleMod = (rruleNs as any).default ?? rruleNs;
 const RRule = rruleMod.RRule as typeof rruleNs.RRule;
 
-/** Internal RRule instance type (not exposed in public API) */
-interface RRuleInstance {
-  after(date: Date): Date | null;
-  between(start: Date, end: Date, inc?: boolean): Date[];
-}
-
-/** Internal: create an RRule from parsed options */
-function createRRule(options: Record<string, unknown>): RRuleInstance {
-  return new RRule(options) as unknown as RRuleInstance;
-}
-
-/** Internal: parse an RRULE string into options */
-function parseRRuleString(rule: string): Record<string, unknown> {
-  return RRule.parseString(rule) as Record<string, unknown>;
-}
-
-// ============================================================================
-// RRULE parsing and occurrence calculation
-// ============================================================================
-
 /**
- * Parse an RRULE string into an internal RRule instance with a start date.
- * Returns the instance for use by nextOccurrence/nextOccurrences.
- * The RRule type is not exposed — consumers use the higher-level functions.
+ * RRULE operates on floating calendar dates. UTC fields carry the local year,
+ * month and day, not the instant of local midnight. Repeating that instant
+ * would move midnight to the previous day when daylight saving ends.
  */
-function parseRule(
-  rule: string,
-  startDate: string,
-  timezone: string,
-): { rrule: RRuleInstance; error?: never } | { rrule?: never; error: ValidationError } {
-  // Validate format first
-  const formatError = coreValidateRRule(rule);
-  if (formatError) return { error: formatError };
+function parseRule(rule: string, startDate: string, timezone: string): rruleNs.RRule | null {
+  if (validateRRule(rule) || validateTimezone(timezone)) return null;
 
   try {
-    // Parse start date as a Date in UTC (rrule library works in UTC internally)
-    const dtstart = dateStringToUTC(startDate, timezone);
-
-    // Parse the RRULE string and create instance
-    const parsed = parseRRuleString(rule);
-    const rrule = createRRule({
-      ...parsed,
-      dtstart,
-    });
-
-    return { rrule };
-  } catch (e) {
-    return {
-      error: validationError(
-        "schedule",
-        `Failed to parse RRULE: ${e instanceof Error ? e.message : String(e)}`,
-      ),
-    };
+    const options = RRule.parseString(rule);
+    // An explicit UTC UNTIL is an instant, unlike a date-only UNTIL.
+    if (options.until && /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule)) {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: timezone,
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+        hourCycle: "h23",
+      }).formatToParts(options.until);
+      const value = (key: string) => Number(parts.find(({ type }) => type === key)?.value);
+      options.until = new Date(
+        Date.UTC(
+          value("year"),
+          value("month") - 1,
+          value("day"),
+          value("hour"),
+          value("minute"),
+          value("second"),
+        ),
+      );
+    }
+    return new RRule({ ...options, dtstart: new Date(`${startDate}T00:00:00Z`) });
+  } catch {
+    return null;
   }
 }
 
@@ -85,32 +65,7 @@ export function nextOccurrence(
   afterDate: string,
   endDate?: string,
 ): string | null {
-  const parsed = parseRule(rule, startDate, timezone);
-  if (parsed.error) return null;
-
-  let cursor = dateStringToUTC(afterDate, timezone);
-
-  for (let attempts = 0; attempts < 32; attempts += 1) {
-    const next = parsed.rrule.after(cursor);
-
-    if (!next) return null;
-
-    // Convert back to date string in the template's timezone.
-    // Around DST transitions, the recurrence library can advance to a later
-    // instant that still formats to the same local calendar date.
-    const dateStr = utcToDateString(next, timezone);
-    if (dateStr <= afterDate) {
-      cursor = next;
-      continue;
-    }
-
-    // Check against end date
-    if (endDate && dateStr > endDate) return null;
-
-    return dateStr;
-  }
-
-  return null;
+  return nextOccurrences(rule, startDate, timezone, shiftDate(afterDate, 1), 1, endDate)[0] ?? null;
 }
 
 /**
@@ -133,29 +88,23 @@ export function nextOccurrences(
   count: number,
   endDate?: string,
 ): string[] {
-  const parsed = parseRule(rule, startDate, timezone);
-  if (parsed.error) return [];
+  const rrule = parseRule(rule, startDate, timezone);
+  if (!rrule) return [];
 
   const results: string[] = [];
+  let cursor = new Date(`${fromDate}T00:00:00Z`);
+  if (!Number.isFinite(cursor.getTime())) return [];
+  while (results.length < count) {
+    const next = rrule.after(cursor, true);
+    if (!next) break;
 
-  // Get occurrences starting from the day before fromDate
-  // (so fromDate itself is included if it matches)
-  const dayBefore = shiftDate(fromDate, -1);
-  const after = dateStringToUTC(dayBefore, timezone);
+    const date = next.toISOString().slice(0, 10);
+    if (endDate && date > endDate) break;
+    results.push(date);
 
-  // Use between() for bounded queries when we have an end date
-  const effectiveEnd = endDate ? dateStringToUTC(endDate, timezone) : null;
-
-  let current: Date | null = parsed.rrule.after(after);
-
-  while (current && results.length < count) {
-    const dateStr = utcToDateString(current, timezone);
-
-    // Check end date
-    if (effectiveEnd && current > effectiveEnd) break;
-
-    results.push(dateStr);
-    current = parsed.rrule.after(current);
+    // Tasks have one occurrence per date, even if a rule includes several hours.
+    cursor = new Date(next);
+    cursor.setUTCHours(24, 0, 0, 0);
   }
 
   return results;
@@ -176,9 +125,7 @@ export function isScheduledDate(
   if (date < startDate) return false;
   if (endDate && date > endDate) return false;
 
-  // Check the day before to see if this date is the next local occurrence.
-  const dayBefore = shiftDate(date, -1);
-  return nextOccurrence(rule, startDate, timezone, dayBefore, endDate) === date;
+  return nextOccurrences(rule, startDate, timezone, date, 1, date)[0] === date;
 }
 
 // ============================================================================
@@ -276,61 +223,6 @@ export function todayInTimezone(timezone: string): string {
 // ============================================================================
 // Internal helpers
 // ============================================================================
-
-/**
- * Convert a YYYY-MM-DD date string to a UTC Date object,
- * treating the date as midnight in the given timezone.
- */
-function dateStringToUTC(dateStr: string, timezone: string): Date {
-  // Parse the date parts
-  const [year, month, day] = dateStr.split("-").map(Number);
-
-  // Create a date at midnight UTC first
-  const utcDate = new Date(Date.UTC(year, month - 1, day));
-
-  // Get the timezone offset for this date
-  // We use a formatter to determine what time it is in the target timezone
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    hourCycle: "h23",
-  });
-
-  // Find the offset by comparing the formatted date to the UTC date
-  const parts = formatter.formatToParts(utcDate);
-  const getPart = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
-
-  const tzYear = getPart("year");
-  const tzMonth = getPart("month");
-  const tzDay = getPart("day");
-  const tzHour = getPart("hour");
-  const tzMinute = getPart("minute");
-
-  // If the timezone date differs from what we want, we need to adjust
-  // We want midnight in the target timezone
-  const tzDate = new Date(Date.UTC(tzYear, tzMonth - 1, tzDay, tzHour, tzMinute));
-  const offsetMs = tzDate.getTime() - utcDate.getTime();
-
-  // Midnight in the target timezone = UTC midnight minus the offset
-  return new Date(Date.UTC(year, month - 1, day) - offsetMs);
-}
-
-/**
- * Convert a UTC Date object to a YYYY-MM-DD string in the given timezone.
- */
-function utcToDateString(date: Date, timezone: string): string {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  return formatter.format(date);
-}
 
 /**
  * Shift a YYYY-MM-DD date string by N days.

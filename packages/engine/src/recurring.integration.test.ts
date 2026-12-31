@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createProjectId, createRecurringId, type ProjectId, type RecurringId } from "@todu/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTodu } from "./index.js";
 import { createRecurringNamespace } from "./recurring.js";
 import { todayInTimezone } from "./schedule.js";
@@ -451,6 +451,111 @@ describe("recurring templates", () => {
         expect(getResult.value.skippedDates).toContain("2026-03-15");
       }
     });
+  });
+
+  describe("Chicago Sunday recurrences", () => {
+    const sunday = {
+      title: "Sunday review",
+      schedule: "FREQ=WEEKLY;BYDAY=SU",
+      timezone: "America/Chicago",
+      startDate: "2026-07-05",
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-31T18:00:00Z"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("stores the same Sunday as upcoming and manual generation", async () => {
+      const result = await todu.recurring.create({ ...sunday, projectId });
+      if (!result.ok) throw new Error(JSON.stringify(result.error));
+      const { id, nextDue } = result.value;
+      expect(nextDue).toBe("2027-01-03");
+      expect(await todu.recurring.upcoming({ templateId: id, days: 3 })).toMatchObject({
+        ok: true,
+        value: [{ date: nextDue }],
+      });
+      expect((await todu.recurring.generate(id, "2027-01-02")).ok).toBe(false);
+      expect(await todu.recurring.generate(id, nextDue)).toMatchObject({
+        ok: true,
+        value: { scheduledDate: nextDue },
+      });
+    });
+
+    it("uses the first matching weekday when a future start date is not a Sunday", async () => {
+      expect(
+        await todu.recurring.create({ ...sunday, startDate: "2027-01-02", projectId }),
+      ).toMatchObject({ ok: true, value: { nextDue: "2027-01-03" } });
+    });
+
+    it("recalculates from local today when a paused template is reactivated by update", async () => {
+      const result = await todu.recurring.create({ ...sunday, projectId });
+      if (!result.ok) throw new Error(JSON.stringify(result.error));
+      const { id } = result.value;
+      await todu.recurring.pause(id);
+      // Already Monday in UTC, still Sunday in Chicago.
+      vi.setSystemTime(new Date("2027-01-11T02:00:00Z"));
+      expect(await todu.recurring.update(id, { paused: false })).toMatchObject({
+        ok: true,
+        value: { paused: false, nextDue: "2027-01-10" },
+      });
+    });
+
+    it.each(["accumulate", "rollForward"] as const)(
+      "repairs stored Saturdays before %s processing without dropping backlog",
+      async (missPolicy) => {
+        await todu.close();
+        const storage = await initBootstrapStorage(tmpDir);
+        try {
+          const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+          const created = await recurring.create({ ...sunday, projectId, missPolicy });
+          if (!created.ok) throw new Error(JSON.stringify(created.error));
+          const { id } = created.value;
+          const stored = () => storage.catalog.doc().recurringTemplates[0];
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[0].nextDue = "2027-01-02";
+          });
+          expect(await recurring.process()).toEqual({ ok: true, value: [] });
+          expect(stored().nextDue).toBe("2027-01-03");
+
+          vi.setSystemTime(new Date("2027-01-02T18:00:00Z"));
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[0].nextDue = "2027-01-02";
+          });
+          expect(await recurring.process()).toEqual({ ok: true, value: [] });
+          expect(stored().nextDue).toBe("2027-01-03");
+
+          vi.setSystemTime(new Date("2027-01-11T18:00:00Z"));
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[0].nextDue = "2027-01-02";
+          });
+          const processed = await recurring.process();
+          if (!processed.ok) throw new Error(JSON.stringify(processed.error));
+          expect(processed.value.map((task) => task.scheduledDate)).toEqual(
+            missPolicy === "accumulate" ? ["2027-01-03", "2027-01-10"] : ["2027-01-10"],
+          );
+          expect(stored().nextDue).toBe("2027-01-17");
+
+          await recurring.pause(id);
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[0].nextDue = "2027-01-16";
+          });
+          vi.setSystemTime(new Date("2027-01-24T18:00:00Z"));
+          expect(await recurring.process()).toEqual({ ok: true, value: [] });
+          expect(stored()).toMatchObject({ paused: true, nextDue: "2027-01-17" });
+          expect(await recurring.resume(id)).toMatchObject({
+            ok: true,
+            value: { paused: false, nextDue: "2027-01-24" },
+          });
+        } finally {
+          await storage.close();
+        }
+      },
+    );
   });
 
   describe("processing semantics", () => {

@@ -57,26 +57,9 @@ export function createRecurringNamespace(
       const now = new Date().toISOString();
       const id = createRecurringId(`rec-${crypto.randomUUID().slice(0, 8)}`);
 
-      // Calculate initial nextDue from RRULE + startDate
-      const today = todayInTimezone(input.timezone);
-      let initialNextDue: string;
-
-      if (input.startDate >= today) {
-        // Start date is in the future or today — check if startDate itself is an occurrence
-        initialNextDue = input.startDate;
-      } else {
-        // Start date is in the past — find next occurrence after yesterday
-        // (so today is included if it's an occurrence)
-        const yesterday = shiftDate(today, -1);
-        const next = nextOccurrence(
-          input.schedule,
-          input.startDate,
-          input.timezone,
-          yesterday,
-          input.endDate,
-        );
-        initialNextDue = next || input.startDate; // fallback shouldn't happen for valid schedules
-      }
+      // The start date is a lower bound, not necessarily a matching weekday.
+      const initialNextDue =
+        dueOnOrAfter(input, todayInTimezone(input.timezone)) ?? input.startDate;
 
       const template: RecurringTemplate = {
         id,
@@ -156,6 +139,7 @@ export function createRecurringNamespace(
       }
 
       const scheduleChanged = input.schedule !== undefined || input.timezone !== undefined;
+      const resuming = doc.recurringTemplates[index].paused && input.paused === false;
 
       catalog.change((doc) => {
         const t = doc.recurringTemplates[index];
@@ -172,18 +156,9 @@ export function createRecurringNamespace(
         t.updatedAt = new Date().toISOString();
       });
 
-      // Recalculate nextDue if schedule changed
-      if (scheduleChanged) {
+      if (scheduleChanged || resuming) {
         const updated = catalog.doc()!.recurringTemplates[index];
-        const today = todayInTimezone(updated.timezone);
-        const yesterday = shiftDate(today, -1);
-        const next = nextOccurrence(
-          updated.schedule,
-          updated.startDate,
-          updated.timezone,
-          yesterday,
-          updated.endDate,
-        );
+        const next = dueOnOrAfter(updated, todayInTimezone(updated.timezone));
         if (next) {
           catalog.change((doc) => {
             doc.recurringTemplates[index].nextDue = next;
@@ -231,17 +206,8 @@ export function createRecurringNamespace(
       const index = doc.recurringTemplates.findIndex((t) => t.id === id);
       if (index === -1) return err(notFound("recurring template", id));
 
-      // Recalculate nextDue on resume
       const template = doc.recurringTemplates[index];
-      const today = todayInTimezone(template.timezone);
-      const yesterday = shiftDate(today, -1);
-      const next = nextOccurrence(
-        template.schedule,
-        template.startDate,
-        template.timezone,
-        yesterday,
-        template.endDate,
-      );
+      const next = dueOnOrAfter(template, todayInTimezone(template.timezone));
 
       catalog.change((doc) => {
         doc.recurringTemplates[index].paused = false;
@@ -400,16 +366,21 @@ async function processRecurringTemplates(
 
   const created: Task[] = [];
 
-  for (let i = 0; i < doc.recurringTemplates.length; i++) {
-    const template = doc.recurringTemplates[i];
-    if (template.paused) continue;
-
+  for (const template of doc.recurringTemplates) {
+    // Older engines could cache Saturday for a Sunday rule. Repair from the
+    // stored cursor, not today, so missed occurrences remain available.
+    const firstDue = dueOnOrAfter(template, template.nextDue);
+    if (!firstDue) continue;
     const today = todayInTimezone(template.timezone);
-    let currentNextDue = template.nextDue;
+    if (template.paused || firstDue > today) {
+      saveNextDue(catalog, template, firstDue);
+      continue;
+    }
+
+    let currentNextDue = firstDue;
 
     if (getMissPolicy(template) === "rollForward") {
       const latestDue = latestDueOccurrenceOnOrBefore(template, currentNextDue, today);
-      if (!latestDue) continue;
 
       if (!template.skippedDates.includes(latestDue)) {
         const result = await generateTaskFromTemplate(template, latestDue, catalog, taskNs);
@@ -450,11 +421,7 @@ async function processRecurringTemplates(
       }
     }
 
-    if (currentNextDue !== template.nextDue) {
-      catalog.change((doc) => {
-        doc.recurringTemplates[i].nextDue = currentNextDue;
-      });
-    }
+    saveNextDue(catalog, template, currentNextDue);
   }
 
   return ok(created);
@@ -500,6 +467,33 @@ export function addToSkipList(
 // Helpers
 // ============================================================================
 
+function dueOnOrAfter(
+  template: Pick<RecurringTemplate, "schedule" | "startDate" | "timezone" | "endDate">,
+  date: string,
+): string | undefined {
+  const { schedule, startDate, timezone, endDate } = template;
+  return nextOccurrences(schedule, startDate, timezone, date, 1, endDate)[0];
+}
+
+function saveNextDue(
+  catalog: DocHandle<CatalogDocument>,
+  template: RecurringTemplate,
+  nextDue: string,
+): void {
+  if (nextDue === template.nextDue) return;
+  catalog.change((doc) => {
+    // Task generation can yield while another client edits or deletes a template.
+    const current = doc.recurringTemplates.find((item) => item.id === template.id);
+    if (
+      current &&
+      current.nextDue === template.nextDue &&
+      current.updatedAt === template.updatedAt
+    ) {
+      current.nextDue = nextDue;
+    }
+  });
+}
+
 function getMissPolicy(template: RecurringTemplate): "accumulate" | "rollForward" {
   return template.missPolicy ?? "accumulate";
 }
@@ -508,9 +502,7 @@ function latestDueOccurrenceOnOrBefore(
   template: RecurringTemplate,
   firstDue: string,
   today: string,
-): string | null {
-  if (firstDue > today) return null;
-
+): string {
   let latestDue = firstDue;
 
   while (true) {

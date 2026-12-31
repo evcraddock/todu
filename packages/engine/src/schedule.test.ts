@@ -7,6 +7,71 @@ import {
   todayInTimezone,
 } from "./schedule.js";
 
+describe("local calendar recurrence", () => {
+  const sunday = ["FREQ=WEEKLY;BYDAY=SU", "2026-07-05", "America/Chicago"] as const;
+
+  it.each([
+    ["2026-10-22", "2026-10-25"],
+    ["2026-11-05", "2026-11-08"],
+    ["2026-12-31", "2027-01-03"],
+  ])("keeps the next Chicago Sunday after %s on %s", (after, expected) => {
+    expect(nextOccurrence(...sunday, after)).toBe(expected);
+    expect(nextOccurrences(...sunday, after, 1)).toEqual([expected]);
+    expect(isScheduledDate(...sunday, expected)).toBe(true);
+  });
+
+  it("includes both bounds across fall-back and rejects the shifted Saturday", () => {
+    expect(nextOccurrences(...sunday, "2026-10-25", 5, "2026-11-08")).toEqual([
+      "2026-10-25",
+      "2026-11-01",
+      "2026-11-08",
+    ]);
+    expect(nextOccurrence(...sunday, "2026-11-01", "2026-11-07")).toBeNull();
+    expect(isScheduledDate(...sunday, "2027-01-02")).toBe(false);
+    expect(nextOccurrence(...sunday, "2027-01-03")).toBe("2027-01-10");
+  });
+
+  it("includes the end date across spring-forward without repeating the prior day", () => {
+    const daily = ["FREQ=DAILY", "2026-01-01", "America/Chicago"] as const;
+    expect(nextOccurrences(...daily, "2026-03-10", 4, "2026-03-12")).toEqual([
+      "2026-03-10",
+      "2026-03-11",
+      "2026-03-12",
+    ]);
+    expect(nextOccurrence(...daily, "2026-03-11", "2026-03-12")).toBe("2026-03-12");
+  });
+
+  it("keeps weekday, interval and count east of UTC", () => {
+    const rule = [
+      "FREQ=WEEKLY;BYDAY=SU;INTERVAL=2;COUNT=3",
+      "2026-03-29",
+      "Europe/Berlin",
+    ] as const;
+    expect(nextOccurrences(...rule, "2026-03-29", 4)).toEqual([
+      "2026-03-29",
+      "2026-04-12",
+      "2026-04-26",
+    ]);
+    expect(isScheduledDate(...rule, "2026-04-13")).toBe(false);
+  });
+
+  it("distinguishes an inclusive calendar UNTIL from a UTC cutoff before local midnight", () => {
+    const [rule, start, zone] = sunday;
+    expect(nextOccurrence(`${rule};UNTIL=20270103`, start, zone, "2026-12-31")).toBe("2027-01-03");
+    expect(nextOccurrence(`${rule};UNTIL=20270103T055959Z`, start, zone, "2026-12-31")).toBeNull();
+    expect(nextOccurrence(`${rule};UNTIL=20270103T060000Z`, start, zone, "2026-12-31")).toBe(
+      "2027-01-03",
+    );
+  });
+
+  it("still rejects invalid timezones", () => {
+    const invalid = ["FREQ=DAILY", "2026-01-01", "Not/AZone", "2026-01-02"] as const;
+    expect(nextOccurrence(...invalid)).toBeNull();
+    expect(nextOccurrences(...invalid, 2)).toEqual([]);
+    expect(isScheduledDate(...invalid)).toBe(false);
+  });
+});
+
 describe("nextOccurrence", () => {
   it("returns next day for daily rule", () => {
     const next = nextOccurrence("FREQ=DAILY", "2026-01-01", "UTC", "2026-02-06");

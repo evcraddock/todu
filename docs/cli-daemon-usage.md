@@ -427,6 +427,12 @@ Behavior notes:
 - `integration status` shows runtime status for one binding or all bindings.
 - Projects without integration bindings remain normal todu projects.
 
+## Recurring dates and daylight saving time
+
+A recurring template uses calendar dates in its configured timezone. For example, a Sunday rule in `America/Chicago` stays on Sunday when daylight saving time ends. The start date is the earliest possible occurrence, not an override of the weekday rule.
+
+The next recurring processing pass corrects a stored `nextDue` that falls between occurrences, starting from the stored date so catch-up still follows the miss policy. This also corrects paused templates without resuming them or creating tasks. Resuming recalculates from today in the template's timezone. Listing or viewing a template does not write changes, and previously generated tasks are not moved.
+
 ## Recurring miss policy via CLI
 
 Recurring templates support two miss policies:
