@@ -5,6 +5,7 @@ import {
   type CreateRecurringInput,
   type CreateTaskInput,
   createRecurringId,
+  dateToTimezoneISO,
   err,
   generateScheduledTaskId,
   notFound,
@@ -369,7 +370,7 @@ async function processRecurringTemplates(
   for (const template of doc.recurringTemplates) {
     // Older engines could cache Saturday for a Sunday rule. Repair from the
     // stored cursor, not today, so missed occurrences remain available.
-    const firstDue = dueOnOrAfter(template, template.nextDue);
+    const firstDue = alignedNextDue(template);
     if (!firstDue) continue;
     const today = todayInTimezone(template.timezone);
     if (template.paused || firstDue > today) {
@@ -473,6 +474,25 @@ function dueOnOrAfter(
 ): string | undefined {
   const { schedule, startDate, timezone, endDate } = template;
   return nextOccurrences(schedule, startDate, timezone, date, 1, endDate)[0];
+}
+
+function alignedNextDue(template: RecurringTemplate): string | undefined {
+  const { nextDue, startDate, timezone, schedule, endDate } = template;
+  const forward = dueOnOrAfter(template, nextDue);
+  if (forward === nextDue) return nextDue;
+
+  // East of UTC the old engine could return Monday for a Sunday rule.
+  // Only rewind when the old fixed UTC hour reproduces that exact shift.
+  const previous = shiftDate(nextDue, -1);
+  if (isScheduledDate(schedule, startDate, timezone, previous, endDate)) {
+    const midnight = dateToTimezoneISO(startDate, "start", timezone);
+    const legacyInstant = new Date(previous + midnight.slice(10));
+    const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(
+      legacyInstant,
+    );
+    if (localDate === nextDue) return previous;
+  }
+  return forward;
 }
 
 function saveNextDue(

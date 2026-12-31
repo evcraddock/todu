@@ -64,6 +64,12 @@ describe("local calendar recurrence", () => {
     );
   });
 
+  it("rejects intervals that cannot advance through calendar dates", () => {
+    expect(nextOccurrences("FREQ=DAILY;INTERVAL=-1", "2026-07-05", "UTC", "2026-11-05", 3)).toEqual(
+      [],
+    );
+  });
+
   it("still rejects invalid timezones", () => {
     const invalid = ["FREQ=DAILY", "2026-01-01", "Not/AZone", "2026-01-02"] as const;
     expect(nextOccurrence(...invalid)).toBeNull();

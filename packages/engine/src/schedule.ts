@@ -13,39 +13,33 @@ const RRule = rruleMod.RRule as typeof rruleNs.RRule;
  * month and day, not the instant of local midnight. Repeating that instant
  * would move midnight to the previous day when daylight saving ends.
  */
-function parseRule(rule: string, startDate: string, timezone: string): rruleNs.RRule | null {
-  if (validateRRule(rule) || validateTimezone(timezone)) return null;
-
-  try {
-    const options = RRule.parseString(rule);
-    // An explicit UTC UNTIL is an instant, unlike a date-only UNTIL.
-    if (options.until && /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule)) {
-      const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: timezone,
-        year: "numeric",
-        month: "numeric",
-        day: "numeric",
-        hour: "numeric",
-        minute: "numeric",
-        second: "numeric",
-        hourCycle: "h23",
-      }).formatToParts(options.until);
-      const value = (key: string) => Number(parts.find(({ type }) => type === key)?.value);
-      options.until = new Date(
-        Date.UTC(
-          value("year"),
-          value("month") - 1,
-          value("day"),
-          value("hour"),
-          value("minute"),
-          value("second"),
-        ),
-      );
-    }
-    return new RRule({ ...options, dtstart: new Date(`${startDate}T00:00:00Z`) });
-  } catch {
-    return null;
+function parseRule(rule: string, startDate: string, timezone: string): rruleNs.RRule {
+  const options = RRule.parseString(rule);
+  // An explicit UTC UNTIL is an instant, unlike a date-only UNTIL.
+  if (options.until && /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule)) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      hourCycle: "h23",
+    }).formatToParts(options.until);
+    const value = (key: string) => Number(parts.find(({ type }) => type === key)?.value);
+    options.until = new Date(
+      Date.UTC(
+        value("year"),
+        value("month") - 1,
+        value("day"),
+        value("hour"),
+        value("minute"),
+        value("second"),
+      ),
+    );
   }
+  return new RRule({ ...options, dtstart: new Date(`${startDate}T00:00:00Z`) });
 }
 
 /**
@@ -88,26 +82,33 @@ export function nextOccurrences(
   count: number,
   endDate?: string,
 ): string[] {
-  const rrule = parseRule(rule, startDate, timezone);
-  if (!rrule) return [];
+  if (validateRRule(rule) || validateTimezone(timezone)) return [];
+  // Some malformed rules parse successfully and only fail on the first iteration.
+  try {
+    const rrule = parseRule(rule, startDate, timezone);
+    // A nonpositive or malformed interval cannot advance the iterator.
+    if (!Number.isSafeInteger(rrule.options.interval) || rrule.options.interval < 1) return [];
 
-  const results: string[] = [];
-  let cursor = new Date(`${fromDate}T00:00:00Z`);
-  if (!Number.isFinite(cursor.getTime())) return [];
-  while (results.length < count) {
-    const next = rrule.after(cursor, true);
-    if (!next) break;
+    const results: string[] = [];
+    let cursor = new Date(`${fromDate}T00:00:00Z`);
+    if (!Number.isFinite(cursor.getTime())) return [];
+    while (results.length < count) {
+      const next = rrule.after(cursor, true);
+      if (!next) break;
 
-    const date = next.toISOString().slice(0, 10);
-    if (endDate && date > endDate) break;
-    results.push(date);
+      const date = next.toISOString().slice(0, 10);
+      if (endDate && date > endDate) break;
+      results.push(date);
 
-    // Tasks have one occurrence per date, even if a rule includes several hours.
-    cursor = new Date(next);
-    cursor.setUTCHours(24, 0, 0, 0);
+      // Tasks have one occurrence per date, even if a rule includes several hours.
+      cursor = new Date(next);
+      cursor.setUTCHours(24, 0, 0, 0);
+    }
+
+    return results;
+  } catch {
+    return [];
   }
-
-  return results;
 }
 
 /**

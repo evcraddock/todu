@@ -453,7 +453,7 @@ describe("recurring templates", () => {
     });
   });
 
-  describe("Chicago Sunday recurrences", () => {
+  describe("local Sunday recurrences", () => {
     const sunday = {
       title: "Sunday review",
       schedule: "FREQ=WEEKLY;BYDAY=SU",
@@ -502,6 +502,40 @@ describe("recurring templates", () => {
       expect(await todu.recurring.update(id, { paused: false })).toMatchObject({
         ok: true,
         value: { paused: false, nextDue: "2027-01-10" },
+      });
+    });
+
+    it("repairs a late Sydney cursor without skipping Sunday or rewinding a Chicago cursor", async () => {
+      vi.setSystemTime(new Date("2026-10-22T01:00:00Z"));
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        await recurring.create({ ...sunday, projectId, timezone: "Australia/Sydney" });
+        await recurring.create({ ...sunday, projectId, schedule: "FREQ=WEEKLY;BYDAY=FR,SU" });
+        storage.catalog.change((doc) => {
+          doc.recurringTemplates[0].nextDue = "2026-10-26";
+          doc.recurringTemplates[1].nextDue = "2026-11-07";
+        });
+        expect(await recurring.process()).toEqual({ ok: true, value: [] });
+        expect(storage.catalog.doc().recurringTemplates.map((t) => t.nextDue)).toEqual([
+          "2026-10-25",
+          "2026-11-08",
+        ]);
+      } finally {
+        await storage.close();
+      }
+    });
+
+    it("does not let an invalid paused rule prevent processing a healthy template", async () => {
+      const broken = await todu.recurring.create({ ...sunday, projectId });
+      if (!broken.ok) throw new Error(JSON.stringify(broken.error));
+      await todu.recurring.pause(broken.value.id);
+      await todu.recurring.update(broken.value.id, { schedule: "FREQ=DAILY;BYHOUR=bad" });
+      await todu.recurring.create({ ...sunday, projectId, schedule: "FREQ=DAILY" });
+      expect(await todu.recurring.process()).toMatchObject({
+        ok: true,
+        value: [{ scheduledDate: "2026-12-31" }],
       });
     });
 
