@@ -2,6 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DEFAULT_LIFE_CATEGORIES } from "@todu/core";
 import { createTodu, type Todu } from "@todu/engine";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDaemonRuntime, type DaemonRuntime } from "./runtime.js";
@@ -80,6 +81,55 @@ describe("daemon vs engine parity", () => {
     expect((await get("2026-Q4")).result).toEqual(first);
     expect((await get("2027-Q1")).result).toEqual(second);
     expect((await get("2027-Q2")).result).toBeNull();
+  });
+
+  it("fixes category membership on the first quarter save but permits reordering and goal edits", async () => {
+    if (!runtime) throw new Error("Missing daemon runtime");
+    const period = "2031-Q1";
+    const save = (input: unknown) =>
+      sendRequest(runtime!.config().socketPath, {
+        id: "edit-quarter",
+        method: "planning.saveQuarter",
+        params: { period, input },
+      });
+    const music = { id: "music", name: "Music" };
+    const work = { id: "work", name: "Work" };
+    const family = { id: "family", name: "Family" };
+    const plan = { focusProjects: [], goals: [], lifeCategories: [music, work] };
+    expect((await save(plan)).error).toBeUndefined();
+    const edited = {
+      ...plan,
+      lifeCategories: [work, music],
+      goals: [{ ...music, outcome: "Record a demo", success: "Publish the recording" }],
+    };
+    expect((await save(edited)).error).toBeUndefined();
+    for (const lifeCategories of [undefined, [music], [work, family], [music, work, family]]) {
+      expect((await save({ ...edited, lifeCategories })).error?.code).toBe("VALIDATION_ERROR");
+    }
+    const saved = await sendRequest(runtime.config().socketPath, {
+      id: "get-quarter",
+      method: "planning.getQuarter",
+      params: { period },
+    });
+    expect(saved.result).toEqual(edited);
+  });
+
+  it("keeps the effective categories of a legacy quarter when upgrading its plan", async () => {
+    if (!engine) throw new Error("Missing engine");
+    const period = "2031-Q1";
+    const project = { id: "demo", name: "Demo" };
+    const category = { id: "travel", name: "Travel" };
+    const legacy = {
+      focusProjects: [project],
+      goals: [project, category].map((area) => ({ ...area, outcome: "Test", success: "" })),
+    };
+    expect((await engine.planning.saveQuarter(period, legacy)).ok).toBe(true);
+    expect((await engine.planning.saveQuarter(period, { ...legacy, goals: [] })).ok).toBe(false);
+    expect(
+      (await engine.planning.saveQuarter(period, { ...legacy, lifeCategories: [category] })).ok,
+    ).toBe(false);
+    const snapshot = { ...legacy, lifeCategories: [...DEFAULT_LIFE_CATEGORIES, category] };
+    expect((await engine.planning.saveQuarter(period, snapshot)).ok).toBe(true);
   });
 
   it("persists the original review separately from the current and next quarter plans", async () => {

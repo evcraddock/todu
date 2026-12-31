@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { TaskFilter, TaskStatus } from "@todu/core/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1239,7 +1240,7 @@ describe("Planning navigation", () => {
     expect(screen.getByRole("heading", { name: "Music" })).toBeTruthy();
   });
 
-  it("adds newly configured categories when editing an unlocked saved plan", async () => {
+  it("keeps the finished category list when editing an open quarter after Settings changes", async () => {
     const oldGoal = {
       id: "music",
       name: "Music",
@@ -1248,7 +1249,7 @@ describe("Planning navigation", () => {
     };
     const newCategory = { id: "life-social", name: "Social" };
     window.todu.planning.readWorkspace = (key) =>
-      key === "categories" ? [{ id: "music", name: "Music" }, newCategory] : undefined;
+      key === "categories" ? [newCategory] : undefined;
     vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
       ok: true,
       value: {
@@ -1261,7 +1262,9 @@ describe("Planning navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit goals" }));
-    expect(screen.getByRole("heading", { name: "Social" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Music" })).toBeTruthy();
+    expect(screen.getByText("Learn trumpet")).toBeTruthy();
+    expect(screen.getByText("1 of 1")).toBeTruthy();
     const finish = screen.getByRole("button", { name: "Finish plan" });
     fireEvent.click(finish);
     await waitFor(() =>
@@ -1269,10 +1272,351 @@ describe("Planning navigation", () => {
         expect.any(String),
         expect.objectContaining({
           goals: [oldGoal],
-          lifeCategories: [{ id: "music", name: "Music" }, newCategory],
+          lifeCategories: [{ id: "music", name: "Music" }],
         }),
       ),
     );
+  });
+
+  it("syncs category changes during planning and fixes membership only after a successful save", async () => {
+    const music = { id: "music", name: "Music" };
+    const family = { id: "family", name: "Family" };
+    const social = { id: "life-social", name: "Social" };
+    const work = { id: "work", name: "Work" };
+    let preferences = [music, family];
+    window.todu.planning.readWorkspace = (key) => (key === "categories" ? preferences : undefined);
+    const changeCategories = (list: typeof preferences) => {
+      preferences = list;
+      act(() => {
+        window.dispatchEvent(new Event("todu:life-categories-changed"));
+      });
+    };
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name, exact: true }));
+    vi.mocked(window.todu.planning.getQuarterReview)
+      .mockResolvedValueOnce({ ok: true, value: null })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          impression: "",
+          sections: [],
+          analysis: {
+            markdown: "Prior review",
+            modelId: "test",
+            promptVersion: "v1",
+            generatedAt: "2026-12-22T12:00:00Z",
+          },
+        },
+      });
+    const save = vi.mocked(window.todu.planning.saveQuarter);
+    save.mockRejectedValueOnce(new Error("Offline"));
+    render(<App />);
+    click("Plan");
+    click("Quarter");
+    fireEvent.click(await screen.findByRole("button", { name: "Resume planning" }));
+    click("Choose Focus Projects");
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Continue planning" }).disabled,
+      ).toBe(false),
+    );
+    click("Continue planning");
+    expect(screen.getByRole("heading", { name: "Music" })).toBeTruthy();
+    changeCategories([social, family, music]);
+    expect(screen.getByRole("heading", { name: "Music" })).toBeTruthy();
+    expect(screen.getByText("3 of 3")).toBeTruthy();
+    click("Back");
+    expect(screen.getByRole("heading", { name: "Family" })).toBeTruthy();
+    click("Back");
+    expect(screen.getByRole("heading", { name: "Social" })).toBeTruthy();
+    click("Next");
+    click("Next");
+    changeCategories([social, family]);
+    expect(screen.getByRole("heading", { name: "Family" })).toBeTruthy();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    click("Finish plan");
+    await screen.findByText(/Could not save this quarter/);
+    changeCategories([family, work]);
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    click("Next");
+    expect(screen.getByRole("heading", { name: "Work" })).toBeTruthy();
+    click("Finish plan");
+    await screen.findByRole("button", { name: "Edit goals" });
+    expect(save.mock.lastCall?.[1].lifeCategories).toEqual([family, work]);
+    changeCategories([music]);
+    click("Edit goals");
+    expect(screen.getByRole("heading", { name: "Family" })).toBeTruthy();
+    changeCategories([social]);
+    click("Next");
+    expect(screen.getByRole("heading", { name: "Work" })).toBeTruthy();
+    click("Finish plan");
+    await screen.findByRole("button", { name: "Edit goals" });
+    expect(save.mock.lastCall?.[1].lifeCategories).toEqual([family, work]);
+  });
+
+  it("resumes a draft on the same category after changes and preserves project and category goals", async () => {
+    const music = { id: "music", name: "Music" };
+    const family = { id: "family", name: "Family" };
+    const travel = { id: "life-travel", name: "Travel" };
+    const project = { id: "demo", name: "Demo" };
+    const projectGoal = { outcome: "Ship a demo", success: "One user" };
+    const familyGoal = { outcome: "Take a trip", success: "Book tickets" };
+    vi.mocked(window.todu.project.list).mockResolvedValue({
+      ok: true,
+      value: [
+        {
+          ...project,
+          status: "active",
+          priority: "high",
+          authorizedAssigneeActorIds: [],
+          createdAt: "2026-12-20T15:00:00Z",
+          updatedAt: "2026-12-20T15:00:00Z",
+        },
+      ],
+    });
+    localStorage.setItem("todu:plan-quarter-selection", "2030-Q2");
+    localStorage.setItem(
+      "todu:quarter-workflow:v1:categories",
+      JSON.stringify([travel, family, { id: "work", name: "Work" }]),
+    );
+    localStorage.setItem(
+      "todu:quarter-workflow:v1:2030-Q2",
+      JSON.stringify({
+        screen: "planning",
+        // The first Focus Project has since been deleted.
+        step: 2,
+        lifeCategories: [family, music],
+        reflectionForPlan: true,
+        impression: "",
+        notes: {},
+        completed: { "went-well": true, improve: true },
+        goals: { demo: projectGoal, family: familyGoal, music: { outcome: "Play", success: "" } },
+        draftFocusIds: ["deleted", project.id],
+        focusIds: ["deleted", project.id],
+        projectFilter: {},
+      }),
+    );
+    const view = render(<App />);
+    await screen.findByRole("heading", { name: "Family" });
+    expect(screen.getByText("3 of 4")).toBeTruthy();
+    view.unmount();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Family" });
+    expect(screen.getByText("3 of 4")).toBeTruthy();
+    expect(screen.getByText("Take a trip")).toBeTruthy();
+    expect(screen.getByText("Book tickets")).toBeTruthy();
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name, exact: true }));
+    click("Back");
+    expect(screen.getByRole("heading", { name: "Travel" })).toBeTruthy();
+    click("Back");
+    expect(screen.getByRole("heading", { name: "Focus Projects · Demo" })).toBeTruthy();
+    expect(screen.getByText("Ship a demo")).toBeTruthy();
+    localStorage.setItem("todu:quarter-workflow:v1:categories", JSON.stringify([family, travel]));
+    act(() => {
+      window.dispatchEvent(new Event("todu:life-categories-changed"));
+    });
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    click("Next");
+    expect(screen.getByText("Take a trip")).toBeTruthy();
+    click("Next");
+    click("Finish plan");
+    expect(window.todu.planning.saveQuarter).toHaveBeenCalledWith("2030-Q2", {
+      focusProjects: [project],
+      lifeCategories: [family, travel],
+      goals: [
+        { ...project, ...projectGoal },
+        { ...family, ...familyGoal },
+      ],
+    });
+    await screen.findByRole("button", { name: "Edit goals" });
+  });
+
+  it.each([false, true])(
+    "waits for the full list despite a successful filtered search (cached: %s)",
+    async (cached) => {
+      if (cached) queryClient.setQueryData(["projects", "quarter", null], []);
+      const key = "todu:quarter-workflow:v1:2030-Q1";
+      localStorage.setItem("todu:plan-quarter-selection", "2030-Q1");
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          screen: "goals",
+          step: 0,
+          focusIds: null,
+          draftFocusIds: [],
+          projectFilter: { priority: "high" },
+          reflectionForPlan: true,
+          impression: "",
+          notes: {},
+          completed: { "went-well": true, improve: true },
+          goals: {},
+        }),
+      );
+      const project = {
+        id: "demo",
+        name: "Demo",
+        status: "active" as const,
+        priority: "high" as const,
+        authorizedAssigneeActorIds: [],
+        createdAt: "2026-12-20T15:00:00Z",
+        updatedAt: "2026-12-20T15:00:00Z",
+      };
+      const list = vi.mocked(window.todu.project.list);
+      list.mockImplementation(async (filter) => {
+        if (!filter) throw new Error("Offline");
+        return { ok: true, value: [project] };
+      });
+      render(<App />);
+      await screen.findByText(/Could not load Focus Projects/, {}, { timeout: 4000 });
+      expect(list).toHaveBeenCalledWith({ priority: "high" });
+      expect(screen.queryByRole("button", { name: "Add Demo" })).toBeNull();
+      list.mockResolvedValue({ ok: true, value: [project] });
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add Demo" }));
+      expect(JSON.parse(localStorage.getItem(key) ?? "{}").draftFocusIds).toEqual(["demo"]);
+    },
+  );
+
+  it("resolves a resumed project through the local daemon while offline", async () => {
+    const key = "todu:quarter-workflow:v1:2030-Q3";
+    localStorage.setItem("todu:plan-quarter-selection", "2030-Q3");
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        screen: "planning",
+        step: 0,
+        focusIds: ["demo"],
+        draftFocusIds: ["demo"],
+        projectFilter: {},
+        reflectionForPlan: true,
+        impression: "",
+        notes: {},
+        completed: { "went-well": true, improve: true },
+        goals: { demo: { outcome: "Keep this project", success: "" } },
+      }),
+    );
+    queryClient.setQueryData(["projects", "quarter", null], []);
+    queryClient.setQueryData(["projects"], []);
+    vi.mocked(window.todu.project.list).mockResolvedValue({
+      ok: true,
+      value: [
+        {
+          id: "demo",
+          name: "Demo",
+          status: "active",
+          priority: "high",
+          authorizedAssigneeActorIds: [],
+          createdAt: "2026-12-20T15:00:00Z",
+          updatedAt: "2026-12-20T15:00:00Z",
+        },
+      ],
+    });
+    const wasOnline = onlineManager.isOnline();
+    onlineManager.setOnline(false);
+    try {
+      void queryClient.prefetchQuery({
+        queryKey: ["projects"],
+        staleTime: 0,
+        queryFn: async () => [],
+      });
+      expect(queryClient.getQueryState(["projects"])?.fetchStatus).toBe("paused");
+      render(<App />);
+      await screen.findByRole("heading", { name: "Focus Projects · Demo" });
+      expect(screen.getByText("Keep this project")).toBeTruthy();
+      expect(JSON.parse(localStorage.getItem(key) ?? "{}").areaId).toBe("demo");
+    } finally {
+      onlineManager.setOnline(wasOnline);
+    }
+  });
+
+  it.each([false, true])(
+    "keeps the project step and draft intact until retry (cached: %s)",
+    async (cached) => {
+      if (cached) queryClient.setQueryData(["projects", "quarter", null], []);
+      const key = "todu:quarter-workflow:v1:2030-Q4";
+      const draft = JSON.stringify({
+        screen: "planning",
+        step: 0,
+        lifeCategories: [{ id: "music", name: "Music" }],
+        focusIds: ["demo"],
+        draftFocusIds: ["demo"],
+        projectFilter: {},
+        reflectionForPlan: true,
+        impression: "",
+        notes: {},
+        completed: { "went-well": true, improve: true },
+        goals: { demo: { outcome: "Ship the demo", success: "First user" } },
+      });
+      localStorage.setItem("todu:plan-quarter-selection", "2030-Q4");
+      localStorage.setItem(key, draft);
+      vi.mocked(window.todu.project.list).mockRejectedValue(new Error("Offline"));
+      render(<App />);
+      await screen.findByText(/Could not load Focus Projects/, {}, { timeout: 4000 });
+      expect(localStorage.getItem(key)).toBe(draft);
+      expect(screen.queryByRole("button", { name: "Finish plan" })).toBeNull();
+      vi.mocked(window.todu.project.list).mockResolvedValue({
+        ok: true,
+        value: [
+          {
+            id: "demo",
+            name: "Demo",
+            status: "active",
+            priority: "high",
+            authorizedAssigneeActorIds: [],
+            createdAt: "2026-12-20T15:00:00Z",
+            updatedAt: "2026-12-20T15:00:00Z",
+          },
+        ],
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByRole("heading", { name: "Focus Projects · Demo" });
+      expect(screen.getByText("Ship the demo")).toBeTruthy();
+      expect(window.todu.planning.saveQuarter).not.toHaveBeenCalled();
+    },
+  );
+
+  it("restores edits against the finished plan, not a stale draft's category list", async () => {
+    const music = { id: "music", name: "Music" };
+    const family = { id: "family", name: "Family" };
+    const travel = { id: "life-travel", name: "Travel" };
+    const musicGoal = { ...music, outcome: "Perform live", success: "One show" };
+    const edit = { outcome: "Plan a visit", success: "Pick dates" };
+    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
+      ok: true,
+      value: { focusProjects: [], lifeCategories: [music, family], goals: [musicGoal] },
+    });
+    localStorage.setItem("todu:plan-quarter-selection", "2030-Q3");
+    localStorage.setItem("todu:quarter-workflow:v1:categories", JSON.stringify([travel, family]));
+    localStorage.setItem(
+      "todu:quarter-workflow:v1:2030-Q3",
+      JSON.stringify({
+        screen: "planning",
+        step: 1,
+        lifeCategories: [travel, family],
+        focusIds: [],
+        draftFocusIds: [],
+        reflectionForPlan: true,
+        impression: "",
+        notes: {},
+        completed: { "went-well": true, improve: true },
+        goals: { family: edit },
+        projectFilter: {},
+      }),
+    );
+    render(<App />);
+    await screen.findByRole("heading", { name: "Family" });
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByText("Plan a visit")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next", exact: true }));
+    expect(screen.getByText("Perform live")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Finish plan" }));
+    await screen.findByRole("button", { name: "Edit goals" });
+    expect(window.todu.planning.saveQuarter).toHaveBeenCalledWith("2030-Q3", {
+      focusProjects: [],
+      lifeCategories: [family, music],
+      goals: [{ ...family, ...edit }, musicGoal],
+    });
   });
 
   it("opens a saved quarter and goal step on app launch", async () => {
