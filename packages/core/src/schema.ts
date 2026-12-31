@@ -75,8 +75,8 @@ export interface CatalogDocument {
   recurringTemplates: (RecurringTemplate & {
     /** An older writer can change `nextDue` without updating this marker. */
     calendarNextDue?: string;
-    /** Present only for inherited schedules. Only these skips can refer to shifted task IDs. */
-    legacySkippedDates?: string[];
+    /** Only schedules inherited from the old engine can have shifted task IDs. */
+    legacyOccurrenceIds?: boolean;
   })[];
 
   /** Automerge document ID for the shared integration binding registry */

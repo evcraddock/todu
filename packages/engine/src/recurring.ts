@@ -325,12 +325,13 @@ export interface UpcomingOccurrence {
 // ============================================================================
 
 function hasLegacyIds(template: StoredTemplate): boolean {
-  return template.legacySkippedDates !== undefined || template.calendarNextDue !== template.nextDue;
+  return template.legacyOccurrenceIds === true || template.calendarNextDue !== template.nextDue;
 }
 
 function recordCalendarDate(template: StoredTemplate, date: string, scheduleChanged = false) {
-  if (scheduleChanged) delete template.legacySkippedDates;
-  else if (hasLegacyIds(template)) template.legacySkippedDates ??= [...template.skippedDates];
+  if (scheduleChanged) delete template.legacyOccurrenceIds;
+  else if (hasLegacyIds(template) && !template.legacyOccurrenceIds)
+    template.legacyOccurrenceIds = true;
   if (template.nextDue !== date) template.nextDue = date;
   template.calendarNextDue = date;
 }
@@ -400,12 +401,8 @@ async function processRecurringTemplates(
 
   async function generateUnlessSkipped(template: StoredTemplate, date: string) {
     const dates = occurrenceDates(template, date);
-    const oldSkips = template.legacySkippedDates ?? template.skippedDates;
-    if (
-      template.skippedDates.includes(date) ||
-      dates.slice(1).some((day) => oldSkips.includes(day))
-    )
-      return;
+    // Read the live skip list: another device may have synced a legacy deletion after repair.
+    if (dates.some((day) => template.skippedDates.includes(day))) return;
     const result = await generateTaskFromTemplate(template, dates, catalog, taskNs);
     if (result.ok) created.push(result.value);
   }
@@ -494,15 +491,16 @@ export function addToSkipList(
   const template = doc.recurringTemplates[index];
   if (template.skippedDates.includes(date)) return;
 
+  // A moved task's off-schedule destination is not an occurrence. Recording
+  // it as one can suppress an unrelated Sunday on a device with legacy IDs.
+  if (
+    generateScheduledTaskId(templateId, date) !== taskId &&
+    !isScheduledDate(template.schedule, template.startDate, template.timezone, date)
+  )
+    return;
+
   catalog.change((doc) => {
-    const current = doc.recurringTemplates[index];
-    if (hasLegacyIds(current)) {
-      current.legacySkippedDates ??= [...current.skippedDates];
-      // Moving a Sunday task to Saturday doesn't make it a legacy Saturday occurrence.
-      if (generateScheduledTaskId(templateId, date) === taskId)
-        current.legacySkippedDates.push(date);
-    }
-    current.skippedDates.push(date);
+    doc.recurringTemplates[index].skippedDates.push(date);
   });
 }
 

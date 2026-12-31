@@ -614,6 +614,30 @@ describe("recurring templates", () => {
       },
     );
 
+    it("honors a legacy Saturday deletion synced after the cursor was repaired", async () => {
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        await recurring.create({ ...sunday, projectId });
+        storage.catalog.change((doc) => {
+          const old = doc.recurringTemplates[0];
+          old.nextDue = "2027-01-02";
+          delete old.calendarNextDue;
+        });
+        expect(await recurring.process()).toEqual({ ok: true, value: [] });
+        expect(storage.catalog.doc().recurringTemplates[0].nextDue).toBe("2027-01-03");
+        storage.catalog.change((doc) => {
+          doc.recurringTemplates[0].skippedDates.push("2027-01-02");
+        });
+        now = new Date("2027-01-03T18:00:00Z");
+        expect(await recurring.process()).toEqual({ ok: true, value: [] });
+        expect(storage.catalog.doc().recurringTemplates[0].nextDue).toBe("2027-01-10");
+      } finally {
+        await storage.close();
+      }
+    });
+
     it("does not treat a new skip for a moved task as a legacy Saturday skip", async () => {
       await todu.close();
       const storage = await initBootstrapStorage(tmpDir);

@@ -15,6 +15,11 @@ const RRule = rruleMod.RRule as typeof rruleNs.RRule;
  */
 function parseRule(rule: string, startDate: string) {
   const options = RRule.parseString(rule);
+  // RRULE preserves input order for time selectors. The first candidate on
+  // each calendar date must be the earliest, regardless of the order supplied.
+  for (const times of [options.byhour, options.byminute, options.bysecond]) {
+    if (Array.isArray(times)) times.sort((a, b) => a - b);
+  }
   // Keep absolute cutoffs out of floating clock comparisons: when the clock
   // goes back a later instant can appear earlier in local time.
   const until = /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule) ? options.until : null;
@@ -146,7 +151,18 @@ export function nextOccurrences(
     if (!Number.isFinite(cursor.getTime())) return [];
     while (results.length < count) {
       const next = rrule.after(cursor, true);
-      if (!next || (until && occurrenceInstant(next, timezone) > until)) break;
+      if (!next) break;
+      if (until && occurrenceInstant(next, timezone) > until) {
+        // A later wall time can be earlier in absolute time across a spring gap.
+        const last = new Date(next);
+        last.setUTCHours(23, 59, 59, 999);
+        if (
+          !rrule
+            .between(next, last, true)
+            .some((time) => occurrenceInstant(time, timezone) <= until)
+        )
+          break;
+      }
 
       const date = next.toISOString().slice(0, 10);
       if (endDate && date > endDate) break;

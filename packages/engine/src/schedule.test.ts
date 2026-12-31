@@ -64,6 +64,14 @@ describe("local calendar recurrence", () => {
     );
   });
 
+  it.each(["2,1", "1,2"])("checks eligible hours regardless of BYHOUR=%s order", (hours) => {
+    const [rule, start, zone] = sunday;
+    const timed = `${rule};BYHOUR=${hours};BYMINUTE=30;UNTIL=20261101T070000Z`;
+    expect(nextOccurrence(timed, start, zone, "2026-10-31")).toBe("2026-11-01");
+    expect(nextOccurrences(timed, start, zone, "2026-11-01", 2)).toEqual(["2026-11-01"]);
+    expect(isScheduledDate(timed, start, zone, "2026-11-01")).toBe(true);
+  });
+
   it("keeps the first 01:30 eligible when the UTC cutoff passes fall-back", () => {
     const [rule, start, zone] = sunday;
     const next = (until: string) =>
