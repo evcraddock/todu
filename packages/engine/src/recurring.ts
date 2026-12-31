@@ -522,10 +522,11 @@ async function alignedNextDue(
 
 function saveNextDue(
   catalog: DocHandle<CatalogDocument>,
-  template: RecurringTemplate,
+  template: CatalogDocument["recurringTemplates"][number],
   nextDue: string,
 ): void {
-  if (nextDue === template.nextDue) return;
+  // Repairing Sunday and advancing to Monday can finish on the original date.
+  if (nextDue === template.nextDue && template.calendarNextDue === nextDue) return;
   catalog.change((doc) => {
     // Task generation can yield while another client edits or deletes a template.
     const current = doc.recurringTemplates.find((item) => item.id === template.id);
@@ -534,7 +535,7 @@ function saveNextDue(
       current.nextDue === template.nextDue &&
       current.updatedAt === template.updatedAt
     ) {
-      current.nextDue = nextDue;
+      if (current.nextDue !== nextDue) current.nextDue = nextDue;
       current.calendarNextDue = nextDue;
     }
   });

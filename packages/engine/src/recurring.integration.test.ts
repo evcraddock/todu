@@ -600,6 +600,40 @@ describe("recurring templates", () => {
       });
     });
 
+    it("records same-day repair even when processing advances back to the legacy date", async () => {
+      now = new Date("2026-10-25T01:00:00Z");
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        const tasks = createTaskNamespace(storage.catalog, storage.repo);
+        await recurring.create({
+          ...sunday,
+          projectId,
+          schedule: "FREQ=WEEKLY;BYDAY=SU,MO",
+          timezone: "Australia/Sydney",
+        });
+        storage.catalog.change((doc) => {
+          const template = doc.recurringTemplates[0];
+          template.nextDue = "2026-10-26";
+          delete template.calendarNextDue;
+        });
+        const first = await recurring.process();
+        if (!first.ok) throw new Error(JSON.stringify(first.error));
+        expect(first.value.map((task) => task.scheduledDate)).toEqual(["2026-10-25"]);
+        expect(storage.catalog.doc().recurringTemplates[0]).toMatchObject({
+          nextDue: "2026-10-26",
+          calendarNextDue: "2026-10-26",
+        });
+        const { id } = first.value[0];
+        expect((await tasks.update(id, { scheduledDate: null })).ok).toBe(true);
+        expect((await tasks.delete(id)).ok).toBe(true);
+        expect(await recurring.process()).toEqual({ ok: true, value: [] });
+      } finally {
+        await storage.close();
+      }
+    });
+
     it("does not let an invalid paused rule prevent processing a healthy template", async () => {
       const broken = await todu.recurring.create({ ...sunday, projectId });
       if (!broken.ok) throw new Error(JSON.stringify(broken.error));
