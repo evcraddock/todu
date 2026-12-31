@@ -663,7 +663,12 @@ function QuarterPreview({
   const [reviewJustSaved, setReviewJustSaved] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [completed, setCompleted] = useState({ "went-well": false, improve: false });
-  const { data: projects, isLoading } = useProjects();
+  const {
+    data: projects,
+    isLoading,
+    isError: projectsFailed,
+    refetch: reloadProjects,
+  } = useProjects();
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>({ priority: "high" });
   const hasProjectFilter = Boolean(
     projectFilter.search || projectFilter.status || projectFilter.priority,
@@ -783,7 +788,10 @@ function QuarterPreview({
   const step = selectedIndex < 0 ? Math.min(position.step, stepAreas.length - 1) : selectedIndex;
   const area = stepAreas[step];
   const areaId = screen === "planning" || walkthrough ? area.id : undefined;
-  const waitingForProjects = screen === "planning" && isLoading && Boolean(focusIds?.length);
+  const waitingForProjects =
+    projects === undefined &&
+    ((screen === "planning" && Boolean(focusIds?.length)) ||
+      (screen === "goals" && draftFocusIds.length > 0));
   const setStep = (step: number) => setPosition({ step });
 
   // Anchor the current step by ID, including the fallback when the selected category disappears.
@@ -1028,6 +1036,16 @@ function QuarterPreview({
         </button>
       </section>
     );
+  if (loaded && waitingForProjects && projectsFailed) {
+    return (
+      <section className="review-preflight">
+        <p role="alert">Could not load Focus Projects. Your draft is still saved.</p>
+        <button type="button" className="btn btn-secondary" onClick={() => void reloadProjects()}>
+          Retry
+        </button>
+      </section>
+    );
+  }
   if (!loaded || waitingForProjects) return <p role="status">Loading quarter plan…</p>;
 
   function start(which: "went-well" | "improve") {

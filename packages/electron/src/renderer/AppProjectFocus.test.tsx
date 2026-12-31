@@ -1431,6 +1431,48 @@ describe("Planning navigation", () => {
     await screen.findByRole("button", { name: "Edit goals" });
   });
 
+  it("keeps the project step and draft intact until a failed lookup is retried", async () => {
+    const key = "todu:quarter-workflow:v1:2030-Q4";
+    const draft = JSON.stringify({
+      screen: "planning",
+      step: 0,
+      lifeCategories: [{ id: "music", name: "Music" }],
+      focusIds: ["demo"],
+      draftFocusIds: ["demo"],
+      projectFilter: {},
+      reflectionForPlan: true,
+      impression: "",
+      notes: {},
+      completed: { "went-well": true, improve: true },
+      goals: { demo: { outcome: "Ship the demo", success: "First user" } },
+    });
+    localStorage.setItem("todu:plan-quarter-selection", "2030-Q4");
+    localStorage.setItem(key, draft);
+    vi.mocked(window.todu.project.list).mockRejectedValue(new Error("Offline"));
+    render(<App />);
+    await screen.findByText(/Could not load Focus Projects/, {}, { timeout: 4000 });
+    expect(localStorage.getItem(key)).toBe(draft);
+    expect(screen.queryByRole("button", { name: "Finish plan" })).toBeNull();
+    vi.mocked(window.todu.project.list).mockResolvedValue({
+      ok: true,
+      value: [
+        {
+          id: "demo",
+          name: "Demo",
+          status: "active",
+          priority: "high",
+          authorizedAssigneeActorIds: [],
+          createdAt: "2026-12-20T15:00:00Z",
+          updatedAt: "2026-12-20T15:00:00Z",
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("heading", { name: "Focus Projects · Demo" });
+    expect(screen.getByText("Ship the demo")).toBeTruthy();
+    expect(window.todu.planning.saveQuarter).not.toHaveBeenCalled();
+  });
+
   it("restores edits against the finished plan, not a stale draft's category list", async () => {
     const music = { id: "music", name: "Music" };
     const family = { id: "family", name: "Family" };

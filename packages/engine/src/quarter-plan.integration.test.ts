@@ -44,10 +44,12 @@ it("keeps category membership editable after a failed first flush without undoin
       .mockReturnValueOnce(first.promise)
       .mockRejectedValueOnce(new Error("Second write failed"));
     const attempt = planning.saveQuarter("2031-Q3", initial);
+    const duringSave = planning.getQuarter("2031-Q3");
     const retry = planning.saveQuarter("2031-Q3", updated);
     first.reject(new Error("First write failed"));
     expect((await attempt).ok).toBe(false);
     expect((await retry).ok).toBe(false);
+    expect(await duringSave).toEqual({ ok: true, value: null });
     expect(await planning.getQuarter("2031-Q3")).toEqual({ ok: true, value: null });
     expect((await planning.saveQuarter("2031-Q3", changed)).ok).toBe(true);
   } finally {

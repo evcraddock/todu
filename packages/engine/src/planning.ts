@@ -322,6 +322,8 @@ export function createPlanningNamespace(
     async getQuarter(period) {
       if (!validPeriod(period))
         return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
+      // Do not expose provisional membership while a save can still roll back.
+      while (quarterSaves.has(period)) await quarterSaves.get(period);
       return ok(catalog.doc()[`quarterPlan:${period}`] ?? null);
     },
     async saveQuarter(period, input) {
