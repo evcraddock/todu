@@ -21,7 +21,7 @@ import { loadElectronConfig } from "./config.js";
 import { DurableAgentWorker } from "./durable-agent-worker.js";
 import { models } from "./models.js";
 import { loadOAuthCredentials, OAUTH_PROVIDER_ALIASES } from "./oauth.js";
-import { quarterReviewContent } from "./quarter-review.js";
+import { quarterReviewContent, quarterReviewOutputLimit } from "./quarter-review.js";
 import { loadSettings } from "./settings.js";
 import { createToduTools } from "./tools.js";
 import { parseWeeklyReview, weeklyReviewInput } from "./weekly-review.js";
@@ -473,7 +473,11 @@ export function setupAgent(todu: Todu, mainWindow: BrowserWindow): void {
         throw new Error("Save the quarter’s reflections before generating a review.");
       const { analysis: _previous, ...reflections } = review.value;
       const runtime = getWorker();
-      const ref = await runtime.registerModel(selected, true);
+      const ref = await runtime.registerModel(
+        selected,
+        true,
+        quarterReviewOutputLimit(selected.contextWindow),
+      );
       const content = await quarterReviewContent(
         plan.value,
         reflections,

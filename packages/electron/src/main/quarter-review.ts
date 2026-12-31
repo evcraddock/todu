@@ -57,6 +57,11 @@ function* batches(collections: Record<string, readonly unknown[]>, budget: numbe
   if (records.length) yield `[${records.join(",")}]`;
 }
 
+/** Both quarterly workflows use the same ceiling in the worker and at the provider. */
+export function quarterReviewOutputLimit(contextWindow: number) {
+  return Math.min(8192, Math.floor(contextWindow / 4));
+}
+
 /** Only evidence is condensed. The final review always sees the user's original words. */
 export async function quarterReviewContent(
   originalPlan: QuarterPlanInput | null,
@@ -66,9 +71,12 @@ export async function quarterReviewContent(
   summarize: (content: string) => Promise<string>,
 ): Promise<string> {
   // Allow one token per UTF-8 byte even for dense identifiers and punctuation.
-  // Reserve up to 8K tokens for instructions, message framing and the response.
-  const reserve = Math.min(8192, Math.ceil(contextWindow / 2));
-  const budget = Math.min(256_000, contextWindow - reserve);
+  // The longer prompt is ~3.9 KB. Allow extra framing space, scaling down on small models.
+  const instructions = Math.min(4608, Math.ceil(contextWindow / 4));
+  const budget = Math.min(
+    256_000,
+    contextWindow - instructions - quarterReviewOutputLimit(contextWindow),
+  );
   const direct = JSON.stringify({ originalPlan, reflections, ...evidence });
   if (Buffer.byteLength(direct) <= budget) return direct;
 

@@ -3,7 +3,8 @@ import type { BrowserWindow } from "electron";
 import { expect, it, vi } from "vitest";
 import { setupAgent, teardownAgent } from "./agent.js";
 
-const { handlers, request } = vi.hoisted(() => ({
+const { handlers, request, registerModel } = vi.hoisted(() => ({
+  registerModel: vi.fn(async () => ({ provider: "test", modelId: "mock" })),
   handlers: new Map<string, (event: unknown, period: string) => Promise<unknown>>(),
   request: vi.fn(),
 }));
@@ -21,7 +22,7 @@ vi.mock("./tools.js", () => ({ createToduTools: () => [] }));
 vi.mock("./durable-agent-worker.js", () => ({
   DurableAgentWorker: class {
     isAvailable = true;
-    registerModel = async () => ({ provider: "test", modelId: "mock" });
+    registerModel = registerModel;
     request = request;
     close = vi.fn();
   },
@@ -60,6 +61,7 @@ it("preserves saved reflections on a failed batch and saves only the complete re
       "quarterly-evidence",
       "review",
     ]);
+    expect(registerModel).toHaveBeenCalledWith(expect.anything(), true, 4096);
     const final = JSON.parse(request.mock.calls[4][1].content);
     expect(final.reflections).toEqual(reflections);
     expect(final.evidenceSummaries).toEqual(["First", "Second"]);

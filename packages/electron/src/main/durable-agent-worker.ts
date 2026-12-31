@@ -13,7 +13,7 @@ export class DurableAgentWorker {
   private readonly child;
   private readonly pending = new Map<string, Pending>();
   private readonly hostCalls = new Map<string, AbortController>();
-  private readonly allowedModels = new Map<string, Model<Api>>();
+  private readonly allowedModels = new Map<string, { model: Model<Api>; outputLimit?: number }>();
   private readonly quietModels = new Set<string>();
   private readonly ready: Promise<void>;
   private failed: Error | null = null;
@@ -117,8 +117,12 @@ export class DurableAgentWorker {
         const quiet = this.quietModels.has(key);
         const resolved = this.allowedModels.get(key);
         if (!resolved) throw new Error("The selected model is unavailable.");
-        const stream = models.streamSimple(resolved, input, {
+        const { model: registered, outputLimit } = resolved;
+        const stream = models.streamSimple(registered, input, {
           ...options,
+          ...(outputLimit === undefined
+            ? {}
+            : { maxTokens: Math.min(options.maxTokens ?? outputLimit, outputLimit) }),
           signal: controller.signal,
         });
         for await (const event of stream) {
@@ -182,15 +186,25 @@ export class DurableAgentWorker {
   async registerModel(
     model: Model<Api>,
     quiet = false,
+    maxOutputTokens?: number,
   ): Promise<{ provider: string; modelId: string }> {
     await this.ready;
     if (this.failed) throw this.failed;
-    const id = quiet ? `todu-quarter-review:${model.id}` : model.id;
+    // Keep capped registrations distinct from concurrent weekly reviews and planning chats.
+    const outputLimit =
+      maxOutputTokens === undefined ? undefined : Math.min(model.maxTokens, maxOutputTokens);
+    const id =
+      outputLimit !== undefined
+        ? `todu-bounded:${outputLimit}:${model.id}`
+        : quiet
+          ? `todu-quarter-review:${model.id}`
+          : model.id;
     const key = JSON.stringify([model.provider, id]);
-    this.allowedModels.set(key, model);
+    const registered = outputLimit === undefined ? model : { ...model, maxTokens: outputLimit };
+    this.allowedModels.set(key, { model: registered, outputLimit });
     if (quiet) this.quietModels.add(key);
     // The worker only needs the public model descriptor. Credentials stay in Electron.
-    const { headers: _headers, ...descriptor } = model;
+    const { headers: _headers, ...descriptor } = registered;
     this.child.postMessage({ type: "model", model: { ...descriptor, id } });
     return { provider: model.provider, modelId: id };
   }
