@@ -26,7 +26,7 @@ import {
 import {
   describeSchedule,
   isScheduledDate,
-  legacyOccurrenceDate,
+  legacyOccurrenceDates,
   nextOccurrence,
   nextOccurrences,
   todayInTimezone,
@@ -298,7 +298,7 @@ export function createRecurringNamespace(
       }
 
       // Generate the task with deterministic ID
-      return generateTaskFromTemplate(template, date, catalog, taskNs);
+      return generateTaskFromTemplate(template, occurrenceDates(template, date), catalog, taskNs);
     },
 
     async process(): Promise<Result<Task[]>> {
@@ -324,27 +324,36 @@ export interface UpcomingOccurrence {
 // Task generation from templates
 // ============================================================================
 
+function occurrenceDates(template: RecurringTemplate, date: string): [string, ...string[]] {
+  const { schedule, startDate, timezone } = template;
+  // A shifted date that is itself scheduled has its own identity. Never
+  // collapse two valid adjacent weekdays into a single task.
+  const aliases = legacyOccurrenceDates(schedule, startDate, timezone, date).filter(
+    (old) => old !== date && !isScheduledDate(schedule, startDate, timezone, old),
+  );
+  return [date, ...aliases];
+}
+
 async function findGeneratedTask(
-  taskId: TaskId,
+  taskIds: TaskId[],
   catalog: DocHandle<CatalogDocument>,
   taskNs: ReturnType<typeof createTaskNamespace>,
 ): Promise<Task | undefined> {
   for (const docId of Object.values(catalog.doc()?.taskListDocIds ?? {})) {
     const handle = await taskNs._repo.find<TaskListDocument>(docId as DocumentId);
-    const existing = handle.doc()?.tasks.find((task) => task.id === taskId);
+    const existing = handle.doc()?.tasks.find((task) => taskIds.includes(task.id));
     if (existing) return existing;
   }
 }
 
 async function generateTaskFromTemplate(
   template: RecurringTemplate,
-  date: string,
+  dates: [string, ...string[]],
   catalog: DocHandle<CatalogDocument>,
   taskNs: ReturnType<typeof createTaskNamespace>,
 ): Promise<Result<Task>> {
-  const taskId = generateScheduledTaskId(template.id, date);
-
-  const existing = await findGeneratedTask(taskId, catalog, taskNs);
+  const taskIds = dates.map((day) => generateScheduledTaskId(template.id, day));
+  const existing = await findGeneratedTask(taskIds, catalog, taskNs);
   if (existing) return ok(existing);
 
   // Create the task
@@ -353,11 +362,11 @@ async function generateTaskFromTemplate(
     projectId: template.projectId,
     priority: template.priority,
     labels: [...template.labels],
-    scheduledDate: date,
+    scheduledDate: dates[0],
     description: template.description,
   };
 
-  const result = await taskNs.create(input, taskId, template.id);
+  const result = await taskNs.create(input, taskIds[0], template.id);
   if (!result.ok) return result;
 
   return ok(result.value);
@@ -377,6 +386,13 @@ async function processRecurringTemplates(
 
   const created: Task[] = [];
 
+  async function generateUnlessSkipped(template: RecurringTemplate, date: string) {
+    const dates = occurrenceDates(template, date);
+    if (dates.some((day) => template.skippedDates.includes(day))) return;
+    const result = await generateTaskFromTemplate(template, dates, catalog, taskNs);
+    if (result.ok) created.push(result.value);
+  }
+
   for (const template of doc.recurringTemplates) {
     // Older engines could cache Saturday for a Sunday rule. Repair from the
     // stored cursor, not today, so missed occurrences remain available.
@@ -394,12 +410,7 @@ async function processRecurringTemplates(
     if (getMissPolicy(template) === "rollForward") {
       const latestDue = latestDueOccurrenceOnOrBefore(template, currentNextDue, today);
 
-      if (!template.skippedDates.includes(latestDue)) {
-        const result = await generateTaskFromTemplate(template, latestDue, catalog, taskNs);
-        if (result.ok) {
-          created.push(result.value);
-        }
-      }
+      await generateUnlessSkipped(template, latestDue);
 
       const next = nextOccurrence(
         template.schedule,
@@ -413,12 +424,7 @@ async function processRecurringTemplates(
     } else {
       // Generate tasks for all due dates (catch-up)
       while (currentNextDue <= today) {
-        if (!template.skippedDates.includes(currentNextDue)) {
-          const result = await generateTaskFromTemplate(template, currentNextDue, catalog, taskNs);
-          if (result.ok) {
-            created.push(result.value);
-          }
-        }
+        await generateUnlessSkipped(template, currentNextDue);
 
         const next = nextOccurrence(
           template.schedule,
@@ -516,13 +522,13 @@ async function alignedNextDue(
   // Only rewind when the old fixed UTC hour reproduces that exact shift.
   if (
     !isScheduledDate(schedule, startDate, timezone, previous, endDate) ||
-    legacyOccurrenceDate(startDate, timezone, previous) !== nextDue
+    !legacyOccurrenceDates(schedule, startDate, timezone, previous).includes(nextDue)
   )
     return forward;
 
   if (
     forward === nextDue &&
-    (await findGeneratedTask(generateScheduledTaskId(template.id, previous), catalog, taskNs))
+    (await findGeneratedTask([generateScheduledTaskId(template.id, previous)], catalog, taskNs))
   ) {
     return nextDue;
   }

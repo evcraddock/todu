@@ -47,17 +47,35 @@ function localCalendarFields(instant: Date, timezone: string): Date {
   );
 }
 
-/** Reproduce the old fixed UTC time only when identifying a shifted stored date. */
-export function legacyOccurrenceDate(startDate: string, timezone: string, date: string): string {
-  // The old engine sampled the offset at 00:00 UTC, which can differ from
-  // the noon offset on the day daylight saving starts or ends.
-  const midnight = new Date(`${startDate}T00:00:00Z`);
-  const local = localCalendarFields(midnight, timezone);
-  const offset = local.getTime() - midnight.getTime();
-  const legacyStart = new Date(midnight.getTime() - offset);
-  const occurrence = new Date(`${date}T00:00:00Z`);
-  occurrence.setUTCHours(legacyStart.getUTCHours(), legacyStart.getUTCMinutes());
-  return localCalendarFields(occurrence, timezone).toISOString().slice(0, 10);
+/** Replay the old UTC rule only to recognize existing dates, task IDs and skips. */
+export function legacyOccurrenceDates(
+  rule: string,
+  startDate: string,
+  timezone: string,
+  date: string,
+): string[] {
+  try {
+    // The old engine sampled the start offset at midnight UTC, not noon.
+    const midnight = new Date(`${startDate}T00:00:00Z`);
+    const offset = localCalendarFields(midnight, timezone).getTime() - midnight.getTime();
+    const dtstart = new Date(midnight.getTime() - offset);
+    const legacy = new RRule({ ...RRule.parseString(rule), dtstart });
+    if (!Number.isSafeInteger(legacy.options.interval) || legacy.options.interval < 1) return [];
+
+    // Explicit BYHOUR/BYMINUTE values override the start's default UTC time.
+    const matches = legacy.between(
+      new Date(`${date}T00:00:00Z`),
+      new Date(`${date}T23:59:59.999Z`),
+      true,
+    );
+    return [
+      ...new Set(
+        matches.map((instant) => localCalendarFields(instant, timezone).toISOString().slice(0, 10)),
+      ),
+    ];
+  } catch {
+    return [];
+  }
 }
 
 /**
