@@ -620,6 +620,51 @@ describe("recurring templates", () => {
       },
     );
 
+    it("returns an occurrence synced into a replacement list during manual generation", async () => {
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        const tasks = createTaskNamespace(storage.catalog, storage.repo);
+        const created = await recurring.create({ ...sunday, projectId });
+        if (!created.ok) throw new Error(JSON.stringify(created.error));
+        const { id } = created.value;
+        const date = "2027-01-03";
+        const taskId = generateScheduledTaskId(id, date);
+        await tasks.create({ title: "Old list", projectId });
+        storage.catalog.change((doc) => {
+          doc.recurringTemplates[0].skippedDates.push(date);
+        });
+        const find = storage.repo.find.bind(storage.repo);
+        const spy = vi.spyOn(storage.repo, "find").mockImplementationOnce(async (...args) => {
+          const old = await find(...args);
+          storage.catalog.change((doc) => {
+            delete doc.taskListDocIds[projectId];
+          });
+          await tasks.create(
+            { title: "Synced Sunday", projectId, scheduledDate: date },
+            taskId,
+            id,
+          );
+          return old;
+        });
+        const result = await recurring.generate(id, date);
+        spy.mockRestore();
+        expect(result).toMatchObject({ ok: true, value: { id: taskId, title: "Synced Sunday" } });
+        expect(await tasks.list({ projectId })).toMatchObject({
+          ok: true,
+          value: [{ id: taskId }],
+        });
+        expect((await tasks.delete(taskId)).ok).toBe(true);
+        expect(await recurring.generate(id, date)).toMatchObject({
+          ok: true,
+          value: { id: taskId },
+        });
+      } finally {
+        await storage.close();
+      }
+    });
+
     it("does not advance past a task found only in a detached task list", async () => {
       await todu.close();
       const storage = await initBootstrapStorage(tmpDir);

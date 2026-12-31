@@ -298,13 +298,14 @@ export function createRecurringNamespace(
       }
 
       // Generate the task with deterministic ID
-      return generateTaskFromTemplate(
-        template,
-        occurrenceDates(template, date),
-        catalog,
-        taskNs,
-        "manual",
-      );
+      const dates = occurrenceDates(template, date);
+      const result = await generateTaskFromTemplate(template, dates, catalog, taskNs, "manual");
+      if (result.ok) return result;
+      // A sync may have replaced the list or supplied the task during insertion.
+      // Retry only the lookup; never issue a second write on an uncertain result.
+      const ids = dates.map((day) => generateScheduledTaskId(template.id, day));
+      const existing = await findGeneratedTask(ids, catalog, taskNs);
+      return existing ? ok(existing) : result;
     },
 
     async process(): Promise<Result<Task[]>> {
@@ -386,9 +387,8 @@ async function generateTaskFromTemplate(
     const current = live?.recurringTemplates.find((row) => row.id === template.id);
     if (
       !current ||
-      current.paused ||
       current.updatedAt !== template.updatedAt ||
-      current.nextDue !== template.nextDue
+      (mode === "automatic" && (current.paused || current.nextDue !== template.nextDue))
     ) {
       return err(validationError("occurrence", "The template changed during generation"));
     }
@@ -403,21 +403,21 @@ async function generateTaskFromTemplate(
     }
     if (
       list?.tasks.some((task) => taskIds.includes(task.id)) ||
-      dates.some(
-        (day, i) => current.skippedDates.includes(day) || current[`skippedTask:${taskIds[i]}`],
-      )
+      (mode === "automatic" &&
+        dates.some(
+          (day, i) => current.skippedDates.includes(day) || current[`skippedTask:${taskIds[i]}`],
+        ))
     ) {
       return err(occurrenceHandled);
     }
     return ok(undefined);
   }
 
-  const guard = mode === "automatic" ? checkOccurrence : undefined;
-  const before = guard?.();
-  if (before && !before.ok) return before;
+  const before = checkOccurrence();
+  if (!before.ok) return before;
   const existing = await findGeneratedTask(taskIds, catalog, taskNs);
-  const after = guard?.();
-  if (after && !after.ok) return after;
+  const after = checkOccurrence();
+  if (!after.ok) return after;
   if (existing) return ok(existing);
 
   // Create the task
@@ -430,7 +430,7 @@ async function generateTaskFromTemplate(
     description: template.description,
   };
 
-  const result = await taskNs.create(input, taskIds[0], template.id, guard);
+  const result = await taskNs.create(input, taskIds[0], template.id, checkOccurrence);
   if (!result.ok) return result;
 
   return ok(result.value);
