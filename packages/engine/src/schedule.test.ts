@@ -64,6 +64,21 @@ describe("local calendar recurrence", () => {
     );
   });
 
+  it("keeps the first 01:30 eligible when the UTC cutoff passes fall-back", () => {
+    const [rule, start, zone] = sunday;
+    const next = (until: string) =>
+      nextOccurrence(
+        `${rule};BYHOUR=1;BYMINUTE=30;UNTIL=20261101T${until}Z`,
+        start,
+        zone,
+        "2026-10-31",
+      );
+    expect(next("062959")).toBeNull();
+    for (const cutoff of ["063000", "065959", "070000", "073000"]) {
+      expect(next(cutoff)).toBe("2026-11-01");
+    }
+  });
+
   it("rejects intervals that cannot advance through calendar dates", () => {
     expect(nextOccurrences("FREQ=DAILY;INTERVAL=-1", "2026-07-05", "UTC", "2026-11-05", 3)).toEqual(
       [],

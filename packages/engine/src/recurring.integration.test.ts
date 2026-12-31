@@ -614,6 +614,34 @@ describe("recurring templates", () => {
       },
     );
 
+    it("does not treat a new skip for a moved task as a legacy Saturday skip", async () => {
+      await todu.close();
+      const storage = await initBootstrapStorage(tmpDir);
+      try {
+        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+        const tasks = createTaskNamespace(storage.catalog, storage.repo);
+        await recurring.create({ ...sunday, projectId });
+        storage.catalog.change((doc) => {
+          const old = doc.recurringTemplates[0];
+          old.nextDue = "2027-01-02";
+          delete old.calendarNextDue;
+        });
+        now = new Date("2027-01-03T18:00:00Z");
+        const first = await recurring.process();
+        if (!first.ok) throw new Error(JSON.stringify(first.error));
+        const { id } = first.value[0];
+        expect((await tasks.update(id, { scheduledDate: "2027-01-09" })).ok).toBe(true);
+        expect((await tasks.delete(id)).ok).toBe(true);
+        now = new Date("2027-01-10T18:00:00Z");
+        expect(await recurring.process()).toMatchObject({
+          ok: true,
+          value: [{ scheduledDate: "2027-01-10" }],
+        });
+      } finally {
+        await storage.close();
+      }
+    });
+
     it("keeps genuine Saturdays separate after a change to Sunday", async () => {
       now = new Date("2027-01-02T18:00:00Z");
       for (const title of ["Kept Saturday", "Deleted Saturday"]) {

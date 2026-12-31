@@ -851,7 +851,7 @@ export function createTaskNamespaces(
       const task = result.task;
       if (task.templateId && task.scheduledDate) {
         const { addToSkipList } = await import("./recurring.js");
-        addToSkipList(catalog, task.templateId, task.scheduledDate);
+        addToSkipList(catalog, task.templateId, task.scheduledDate, id);
       }
 
       // Remove from task list

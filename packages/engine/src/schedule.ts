@@ -13,13 +13,24 @@ const RRule = rruleMod.RRule as typeof rruleNs.RRule;
  * month and day, not the instant of local midnight. Repeating that instant
  * would move midnight to the previous day when daylight saving ends.
  */
-function parseRule(rule: string, startDate: string, timezone: string): rruleNs.RRule {
+function parseRule(rule: string, startDate: string) {
   const options = RRule.parseString(rule);
-  // An explicit UTC UNTIL is an instant, unlike a date-only UNTIL.
-  if (options.until && /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule)) {
-    options.until = localCalendarFields(options.until, timezone);
-  }
-  return new RRule({ ...options, dtstart: new Date(`${startDate}T00:00:00Z`) });
+  // Keep absolute cutoffs out of floating clock comparisons: when the clock
+  // goes back a later instant can appear earlier in local time.
+  const until = /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule) ? options.until : null;
+  if (until) delete options.until;
+  return { rrule: new RRule({ ...options, dtstart: new Date(`${startDate}T00:00:00Z`) }), until };
+}
+
+/** Use the first occurrence of a repeated time and the pre-transition offset in a gap. */
+function occurrenceInstant(wall: Date, timezone: string): Date {
+  const day = 86_400_000;
+  const time = wall.getTime();
+  const offsetAt = (ms: number) => localCalendarFields(new Date(ms), timezone).getTime() - ms;
+  const first = new Date(time - offsetAt(time - day));
+  if (localCalendarFields(first, timezone).getTime() === time) return first;
+  const second = new Date(time - offsetAt(time + day));
+  return localCalendarFields(second, timezone).getTime() === time ? second : first;
 }
 
 /** Express an instant's local wall clock as floating RRULE fields. */
@@ -126,7 +137,7 @@ export function nextOccurrences(
   if (validateRRule(rule) || validateTimezone(timezone)) return [];
   // Some malformed rules parse successfully and only fail on the first iteration.
   try {
-    const rrule = parseRule(rule, startDate, timezone);
+    const { rrule, until } = parseRule(rule, startDate);
     // A nonpositive or malformed interval cannot advance the iterator.
     if (!Number.isSafeInteger(rrule.options.interval) || rrule.options.interval < 1) return [];
 
@@ -135,7 +146,7 @@ export function nextOccurrences(
     if (!Number.isFinite(cursor.getTime())) return [];
     while (results.length < count) {
       const next = rrule.after(cursor, true);
-      if (!next) break;
+      if (!next || (until && occurrenceInstant(next, timezone) > until)) break;
 
       const date = next.toISOString().slice(0, 10);
       if (endDate && date > endDate) break;

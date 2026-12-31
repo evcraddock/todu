@@ -325,12 +325,12 @@ export interface UpcomingOccurrence {
 // ============================================================================
 
 function hasLegacyIds(template: StoredTemplate): boolean {
-  return template.legacyOccurrenceIds === true || template.calendarNextDue !== template.nextDue;
+  return template.legacySkippedDates !== undefined || template.calendarNextDue !== template.nextDue;
 }
 
 function recordCalendarDate(template: StoredTemplate, date: string, scheduleChanged = false) {
-  if (scheduleChanged) delete template.legacyOccurrenceIds;
-  else if (hasLegacyIds(template)) template.legacyOccurrenceIds = true;
+  if (scheduleChanged) delete template.legacySkippedDates;
+  else if (hasLegacyIds(template)) template.legacySkippedDates ??= [...template.skippedDates];
   if (template.nextDue !== date) template.nextDue = date;
   template.calendarNextDue = date;
 }
@@ -400,7 +400,12 @@ async function processRecurringTemplates(
 
   async function generateUnlessSkipped(template: StoredTemplate, date: string) {
     const dates = occurrenceDates(template, date);
-    if (dates.some((day) => template.skippedDates.includes(day))) return;
+    const oldSkips = template.legacySkippedDates ?? template.skippedDates;
+    if (
+      template.skippedDates.includes(date) ||
+      dates.slice(1).some((day) => oldSkips.includes(day))
+    )
+      return;
     const result = await generateTaskFromTemplate(template, dates, catalog, taskNs);
     if (result.ok) created.push(result.value);
   }
@@ -478,6 +483,7 @@ export function addToSkipList(
   catalog: DocHandle<CatalogDocument>,
   templateId: string,
   date: string,
+  taskId: TaskId,
 ): void {
   const doc = catalog.doc();
   if (!doc) return;
@@ -489,7 +495,14 @@ export function addToSkipList(
   if (template.skippedDates.includes(date)) return;
 
   catalog.change((doc) => {
-    doc.recurringTemplates[index].skippedDates.push(date);
+    const current = doc.recurringTemplates[index];
+    if (hasLegacyIds(current)) {
+      current.legacySkippedDates ??= [...current.skippedDates];
+      // Moving a Sunday task to Saturday doesn't make it a legacy Saturday occurrence.
+      if (generateScheduledTaskId(templateId, date) === taskId)
+        current.legacySkippedDates.push(date);
+    }
+    current.skippedDates.push(date);
   });
 }
 
