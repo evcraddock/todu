@@ -2,6 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DEFAULT_LIFE_CATEGORIES } from "@todu/core";
 import { createTodu, type Todu } from "@todu/engine";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDaemonRuntime, type DaemonRuntime } from "./runtime.js";
@@ -111,6 +112,24 @@ describe("daemon vs engine parity", () => {
       params: { period },
     });
     expect(saved.result).toEqual(edited);
+  });
+
+  it("keeps the effective categories of a legacy quarter when upgrading its plan", async () => {
+    if (!engine) throw new Error("Missing engine");
+    const period = "2031-Q1";
+    const project = { id: "demo", name: "Demo" };
+    const category = { id: "travel", name: "Travel" };
+    const legacy = {
+      focusProjects: [project],
+      goals: [project, category].map((area) => ({ ...area, outcome: "Test", success: "" })),
+    };
+    expect((await engine.planning.saveQuarter(period, legacy)).ok).toBe(true);
+    expect((await engine.planning.saveQuarter(period, { ...legacy, goals: [] })).ok).toBe(false);
+    expect(
+      (await engine.planning.saveQuarter(period, { ...legacy, lifeCategories: [category] })).ok,
+    ).toBe(false);
+    const snapshot = { ...legacy, lifeCategories: [...DEFAULT_LIFE_CATEGORIES, category] };
+    expect((await engine.planning.saveQuarter(period, snapshot)).ok).toBe(true);
   });
 
   it("persists the original review separately from the current and next quarter plans", async () => {

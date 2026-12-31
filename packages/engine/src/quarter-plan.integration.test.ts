@@ -31,10 +31,25 @@ it("keeps category membership editable after a failed first flush without undoin
       ...initial,
       goals: [{ id: "music", name: "Music", outcome: "Play piano", success: "" }],
     };
-    expect((await planning.saveQuarter("2031-Q2", updated)).ok).toBe(true);
+    // A concurrent synced edit is outside the local save queue.
+    storage.catalog.change((doc) => {
+      doc["quarterPlan:2031-Q2"] = updated;
+    });
     pending.reject(new Error("First write failed"));
     expect((await firstSave).ok).toBe(false);
     expect(await planning.getQuarter("2031-Q2")).toEqual({ ok: true, value: updated });
+
+    const first = Promise.withResolvers<void>();
+    flush
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error("Second write failed"));
+    const attempt = planning.saveQuarter("2031-Q3", initial);
+    const retry = planning.saveQuarter("2031-Q3", updated);
+    first.reject(new Error("First write failed"));
+    expect((await attempt).ok).toBe(false);
+    expect((await retry).ok).toBe(false);
+    expect(await planning.getQuarter("2031-Q3")).toEqual({ ok: true, value: null });
+    expect((await planning.saveQuarter("2031-Q3", changed)).ok).toBe(true);
   } finally {
     await storage.close();
     fs.rmSync(directory, { recursive: true });

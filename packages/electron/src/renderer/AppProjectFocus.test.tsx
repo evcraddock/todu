@@ -1382,18 +1382,23 @@ describe("Planning navigation", () => {
       "todu:quarter-workflow:v1:2030-Q2",
       JSON.stringify({
         screen: "planning",
-        step: 1,
+        // The first Focus Project has since been deleted.
+        step: 2,
         lifeCategories: [family, music],
         reflectionForPlan: true,
         impression: "",
         notes: {},
         completed: { "went-well": true, improve: true },
         goals: { demo: projectGoal, family: familyGoal, music: { outcome: "Play", success: "" } },
-        draftFocusIds: [project.id],
-        focusIds: [project.id],
+        draftFocusIds: ["deleted", project.id],
+        focusIds: ["deleted", project.id],
         projectFilter: {},
       }),
     );
+    const view = render(<App />);
+    await screen.findByRole("heading", { name: "Family" });
+    expect(screen.getByText("3 of 4")).toBeTruthy();
+    view.unmount();
     render(<App />);
     await screen.findByRole("heading", { name: "Family" });
     expect(screen.getByText("3 of 4")).toBeTruthy();

@@ -5,7 +5,7 @@ import {
   type ProjectFilter,
   type TaskStatus,
 } from "@todu/core/browser";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { FocusProjectPicker } from "../components/FocusProjectPicker.js";
 import { GoalPlanningChat } from "../components/GoalPlanningChat.js";
@@ -600,6 +600,7 @@ interface QuarterDraft {
   lifeCategories?: LifeCategory[];
   screen: (typeof draftScreens)[number];
   step: number;
+  areaId?: string;
   reflectionForPlan: boolean;
   impression: string;
   notes: Record<string, string>;
@@ -617,32 +618,16 @@ function readQuarterDraft(quarter: string): QuarterDraft | null {
     : null;
 }
 
-function planningCategories(plan: QuarterPlanInput | null, locked: boolean) {
-  if (!plan) return readLifeCategories();
-  const saved = categoriesForPlan(plan);
-  return locked ? saved : orderLifeCategories(saved, readLifeCategories());
-}
-
-/** Match by ID across Settings changes. Keep the nearest valid slot if the category was removed. */
-function categoryStep(
-  position: {
-    screen: QuarterReviewScreen;
-    step: number;
-    lifeCategories?: LifeCategory[];
-    focusIds: string[] | null;
-  },
-  next: LifeCategory[],
-  reviewPlan: QuarterPlanInput | null,
-) {
-  const { screen, step, lifeCategories, focusIds } = position;
-  // A lookback with its own plan uses that quarter's projects and categories.
-  const usingSettings = (screen === "went-well" || screen === "improve") && !reviewPlan;
-  if (screen !== "planning" && !usingSettings) return step;
-  const projectCount = screen === "planning" ? (focusIds?.length ?? 0) : 0;
-  if (step < projectCount) return step;
-  const id = lifeCategories?.[step - projectCount]?.id;
-  const index = next.findIndex((category) => category.id === id);
-  return index < 0 ? Math.min(step, projectCount + next.length - 1) : projectCount + index;
+/** Older drafts only have a numeric step. Resolve it against the original list before applying Settings. */
+function draftAreaId(draft: QuarterDraft, reviewPlan: QuarterPlanInput | null) {
+  if (draft.areaId) return draft.areaId;
+  if (draft.screen === "planning") {
+    const projects = draft.focusIds ?? [];
+    return projects[draft.step] ?? draft.lifeCategories?.[draft.step - projects.length]?.id;
+  }
+  if (!reviewPlan && (draft.screen === "went-well" || draft.screen === "improve")) {
+    return draft.lifeCategories?.[draft.step]?.id;
+  }
 }
 
 function QuarterPreview({
@@ -663,8 +648,13 @@ function QuarterPreview({
   onGoalStepChange?: (active: boolean) => void;
 }) {
   const [screen, setScreen] = useState<QuarterReviewScreen>("unplanned");
-  const [step, setStep] = useState(0);
-  const [lifeCategories, setLifeCategories] = useState(readLifeCategories);
+  const [position, setPosition] = useState<{ step: number; areaId?: string }>({ step: 0 });
+  const [configuredCategories, setConfiguredCategories] = useState(readLifeCategories);
+  useEffect(() => {
+    const refresh = () => setConfiguredCategories(readLifeCategories());
+    window.addEventListener(LIFE_CATEGORIES_CHANGED, refresh);
+    return () => window.removeEventListener(LIFE_CATEGORIES_CHANGED, refresh);
+  }, []);
   const [reflectionForPlan, setReflectionForPlan] = useState(false);
   const [impression, setImpression] = useState("");
   const [goals, setGoals] = useState<Record<string, { outcome: string; success: string }>>({});
@@ -733,12 +723,10 @@ function QuarterPreview({
         const draft = readQuarterDraft(quarterKey);
         // A concurrent review may have locked an old plan since this device started editing.
         const locked = Boolean(plan && canReview && isQuarterReviewComplete(currentNotes.value));
-        const categories = planningCategories(plan, locked);
-        setLifeCategories(categories);
         if (draft && !(locked && (draft.screen === "goals" || draft.screen === "planning"))) {
           setScreen(draft.screen);
           const reviewPlan = draft.reflectionForPlan ? prior.value : plan;
-          setStep(categoryStep(draft, categories, reviewPlan));
+          setPosition({ step: draft.step, areaId: draftAreaId(draft, reviewPlan) });
           setReflectionForPlan(draft.reflectionForPlan);
           setImpression(draft.impression);
           setNotes(draft.notes);
@@ -758,45 +746,11 @@ function QuarterPreview({
     };
   }, [quarterKey, previousQuarterKey, loadAttempt]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    try {
-      if (screen === "plan" || screen === "review-notes") {
-        writeQuarterWorkspace(quarterKey, null);
-      } else if (draftScreens.includes(screen as QuarterDraft["screen"])) {
-        const draft: QuarterDraft = {
-          screen: screen as QuarterDraft["screen"],
-          step,
-          reflectionForPlan,
-          impression,
-          notes,
-          completed,
-          goals,
-          draftFocusIds,
-          focusIds,
-          projectFilter,
-          lifeCategories,
-        };
-        writeQuarterWorkspace(quarterKey, draft);
-      }
-    } catch {
-      // The active workflow remains usable if the local draft store is unavailable.
-    }
-  }, [
-    loaded,
-    quarterKey,
-    screen,
-    step,
-    reflectionForPlan,
-    impression,
-    notes,
-    completed,
-    goals,
-    draftFocusIds,
-    focusIds,
-    projectFilter,
-    lifeCategories,
-  ]);
+  const lifeCategories = useMemo(() => {
+    if (!savedPlan) return configuredCategories;
+    const saved = categoriesForPlan(savedPlan);
+    return planLocked ? saved : orderLifeCategories(saved, configuredCategories);
+  }, [savedPlan, configuredCategories, planLocked]);
 
   const allProjects = (projects ?? [])
     .slice()
@@ -816,19 +770,6 @@ function QuarterPreview({
   ];
   const walkthrough = screen === "went-well" || screen === "improve" ? screen : null;
   const reviewPlan = reflectionForPlan ? priorPlan : savedPlan;
-  useEffect(() => {
-    if (!loaded) return;
-    const refresh = () => {
-      const categories = planningCategories(savedPlan, planLocked);
-      setStep((step) =>
-        categoryStep({ screen, step, lifeCategories, focusIds }, categories, reviewPlan),
-      );
-      setLifeCategories(categories);
-    };
-    window.addEventListener(LIFE_CATEGORIES_CHANGED, refresh);
-    return () => window.removeEventListener(LIFE_CATEGORIES_CHANGED, refresh);
-  }, [loaded, savedPlan, planLocked, screen, reviewPlan, focusIds, lifeCategories]);
-
   const reviewProjects = reviewPlan?.focusProjects ?? [];
   const reviewCategories = reviewPlan ? categoriesForPlan(reviewPlan) : lifeCategories;
   const reviewAreas = [
@@ -838,7 +779,61 @@ function QuarterPreview({
   const stepAreas = walkthrough ? reviewAreas : areas;
   const displayedReview = reflectionForPlan ? priorReview : currentReview;
   const displayedReviewPeriod = reflectionForPlan ? previousQuarterKey : quarterKey;
-  const area = stepAreas[Math.min(step, stepAreas.length - 1)];
+  const selectedIndex = stepAreas.findIndex(({ id }) => id === position.areaId);
+  const step = selectedIndex < 0 ? Math.min(position.step, stepAreas.length - 1) : selectedIndex;
+  const area = stepAreas[step];
+  const areaId = screen === "planning" || walkthrough ? area.id : undefined;
+  const waitingForProjects = screen === "planning" && isLoading && Boolean(focusIds?.length);
+  const setStep = (step: number) => setPosition({ step });
+
+  // Anchor the current step by ID, including the fallback when the selected category disappears.
+  useEffect(() => {
+    if (!loaded || waitingForProjects || !areaId) return;
+    if (position.areaId !== areaId || position.step !== step) setPosition({ step, areaId });
+  }, [loaded, waitingForProjects, areaId, step, position]);
+
+  useEffect(() => {
+    if (!loaded || waitingForProjects) return;
+    try {
+      if (screen === "plan" || screen === "review-notes") {
+        writeQuarterWorkspace(quarterKey, null);
+      } else if (draftScreens.includes(screen as QuarterDraft["screen"])) {
+        const draft: QuarterDraft = {
+          screen: screen as QuarterDraft["screen"],
+          step,
+          areaId,
+          reflectionForPlan,
+          impression,
+          notes,
+          completed,
+          goals,
+          draftFocusIds,
+          focusIds,
+          projectFilter,
+          lifeCategories,
+        };
+        writeQuarterWorkspace(quarterKey, draft);
+      }
+    } catch {
+      // The active workflow remains usable if the local draft store is unavailable.
+    }
+  }, [
+    loaded,
+    waitingForProjects,
+    areaId,
+    quarterKey,
+    screen,
+    step,
+    reflectionForPlan,
+    impression,
+    notes,
+    completed,
+    goals,
+    draftFocusIds,
+    focusIds,
+    projectFilter,
+    lifeCategories,
+  ]);
   useEffect(() => {
     if (screen === "planning") {
       onGoalStepChange?.(true);
@@ -1009,7 +1004,6 @@ function QuarterPreview({
         return;
       }
       setSavedPlan(input);
-      setLifeCategories(planningCategories(input, planLocked));
       setScreen("plan");
     } catch {
       setSaveError(true);
@@ -1034,8 +1028,7 @@ function QuarterPreview({
         </button>
       </section>
     );
-  if (!loaded || (screen === "planning" && isLoading && focusIds?.length))
-    return <p role="status">Loading quarter plan…</p>;
+  if (!loaded || waitingForProjects) return <p role="status">Loading quarter plan…</p>;
 
   function start(which: "went-well" | "improve") {
     setStep(0);
@@ -1324,7 +1317,7 @@ function QuarterPreview({
           <>
             <QuarterPlanReport
               focusProjects={savedPlan?.focusProjects ?? focusProjects}
-              sections={planLocked && savedPlan ? categoriesForPlan(savedPlan) : lifeCategories}
+              sections={lifeCategories}
               goals={goals}
             />
             <div className="quarter-suggestion-actions">

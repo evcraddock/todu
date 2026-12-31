@@ -1,6 +1,7 @@
 import type { DocHandle } from "@automerge/automerge-repo/slim";
 import {
   type CatalogDocument,
+  DEFAULT_LIFE_CATEGORIES,
   err,
   isQuarterReviewComplete,
   ok,
@@ -85,6 +86,15 @@ function parsePlan(input: unknown): QuarterPlanInput | null {
     input.lifeCategories === undefined ? undefined : parseLifeCategories(input.lifeCategories);
   if (lifeCategories === null || lifeCategories?.some(({ id }) => projectIds.has(id))) return null;
   return { focusProjects, goals, ...(lifeCategories ? { lifeCategories } : {}) };
+}
+
+function planCategoryIds(plan: QuarterPlanInput) {
+  if (plan.lifeCategories) return new Set(plan.lifeCategories.map(({ id }) => id));
+  // Match Desktop's legacy categoriesForPlan: defaults plus non-project goals.
+  const ids = new Set(DEFAULT_LIFE_CATEGORIES.map(({ id }) => id));
+  const projects = new Set(plan.focusProjects.map(({ id }) => id));
+  for (const { id } of plan.goals) if (!projects.has(id)) ids.add(id);
+  return ids;
 }
 
 function parseReview(input: unknown): QuarterReviewInput | null {
@@ -228,6 +238,7 @@ export function createPlanningNamespace(
     }
   };
   const invalidWeek = () => err(validationError("period", "Expected a Sunday start date"));
+  const quarterSaves = new Map<string, Promise<Result<null>>>();
   return {
     async getWeekPlan(period) {
       return validWeek(period) ? ok(catalog.doc()[`weekPlan:${period}`] ?? null) : invalidWeek();
@@ -316,55 +327,72 @@ export function createPlanningNamespace(
     async saveQuarter(period, input) {
       if (!validPeriod(period))
         return err(validationError("period", "Expected YYYY-Q1 through YYYY-Q4"));
-      const now = new Date();
-      const currentQuarter = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`;
-      const current = catalog.doc();
-      const key = `quarterPlan:${period}` as const;
-      const existing = current[key];
-      if (
-        period < currentQuarter &&
-        existing &&
-        isQuarterReviewComplete(current[`quarterReview:${period}`])
-      ) {
-        return err(
-          validationError(
-            "period",
-            "This quarter has ended and been reviewed. Its plan is read-only.",
-          ),
-        );
-      }
-      const plan = parsePlan(input);
-      if (!plan) return err(validationError("input", "Invalid quarterly plan"));
-      // A stale editor must not replace the first saved category list. Order may change.
-      const savedCategories = existing?.lifeCategories;
-      if (savedCategories) {
-        const ids = new Set(plan.lifeCategories?.map(({ id }) => id));
-        if (ids.size !== savedCategories.length || savedCategories.some(({ id }) => !ids.has(id))) {
-          return err(
-            validationError(
-              "lifeCategories",
-              "A finished plan’s categories cannot be added or removed.",
-            ),
-          );
-        }
-      }
-      let written: QuarterPlanInput | undefined;
+      // A pending first save is not a finished plan. Validate the next edit only after it settles.
+      const previous = quarterSaves.get(period);
+      const save = () => persistQuarter(period, input);
+      const pending = previous ? previous.then(save, save) : save();
+      quarterSaves.set(period, pending);
       try {
-        catalog.change((doc) => {
-          doc[key] = plan;
-        });
-        written = catalog.doc()[key];
-        await flush();
-        return ok(null);
-      } catch {
-        // A failed first save must not freeze the draft. Never undo a concurrent replacement.
-        if (!existing && written && catalog.doc()[key] === written) {
-          catalog.change((doc) => {
-            delete doc[key];
-          });
-        }
-        return err(storageError("Could not persist the quarterly plan"));
+        return await pending;
+      } finally {
+        if (quarterSaves.get(period) === pending) quarterSaves.delete(period);
       }
     },
   };
+
+  async function persistQuarter(period: string, input: unknown): Promise<Result<null>> {
+    const now = new Date();
+    const currentQuarter = `${now.getFullYear()}-Q${Math.floor(now.getMonth() / 3) + 1}`;
+    const current = catalog.doc();
+    const key = `quarterPlan:${period}` as const;
+    const existing = current[key];
+    if (
+      period < currentQuarter &&
+      existing &&
+      isQuarterReviewComplete(current[`quarterReview:${period}`])
+    ) {
+      return err(
+        validationError(
+          "period",
+          "This quarter has ended and been reviewed. Its plan is read-only.",
+        ),
+      );
+    }
+    const plan = parsePlan(input);
+    if (!plan) return err(validationError("input", "Invalid quarterly plan"));
+    // A stale editor must not replace the first saved category list. Order may change.
+    if (existing) {
+      const savedIds = planCategoryIds(existing);
+      const nextIds = planCategoryIds(plan);
+      if (
+        (existing.lifeCategories && !plan.lifeCategories) ||
+        savedIds.size !== nextIds.size ||
+        [...savedIds].some((id) => !nextIds.has(id))
+      ) {
+        return err(
+          validationError(
+            "lifeCategories",
+            "A finished plan’s categories cannot be added or removed.",
+          ),
+        );
+      }
+    }
+    let written: QuarterPlanInput | undefined;
+    try {
+      catalog.change((doc) => {
+        doc[key] = plan;
+      });
+      written = catalog.doc()[key];
+      await flush();
+      return ok(null);
+    } catch {
+      // A failed first save must not freeze the draft. Never undo a concurrent replacement.
+      if (!existing && written && catalog.doc()[key] === written) {
+        catalog.change((doc) => {
+          delete doc[key];
+        });
+      }
+      return err(storageError("Could not persist the quarterly plan"));
+    }
+  }
 }
