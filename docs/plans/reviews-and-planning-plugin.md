@@ -76,6 +76,8 @@ Today, Electron creates a `pi-agent-core` agent in its main process (`packages/e
 
 ## Availability and recovery
 
+Quarterly AI reviews normally use one model request. If the evidence is too large, Todu sends it in batches to the selected model and may condense the resulting summaries again. The final review uses those summaries alongside the original plan, reflections, counts, and evidence limits. Large quarters can take longer and use more model requests. If a batch fails or the summaries cannot fit, generation stops rather than saving a partial review. The saved reflections remain available for another attempt.
+
 - Planning and human reflection remain available when the AI backend is unavailable; report that limitation explicitly. Do not present a sample or a repetition of the user’s notes as an actual AI analysis. Human-only reflection remains distinct from the AI stage.
 - A review should not depend on an Electron window staying open. A separate AI process does not make Todu data available when the daemon is down. Work that needs new data should wait or fail visibly and be able to resume after recovery; uninterrupted operation through a daemon outage is not a requirement.
 - Scope access to the requested records. For the first review slice, prefer read-only source access and a user-approved save, rather than allowing the model to change tasks, habits, or plans.
