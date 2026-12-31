@@ -71,8 +71,10 @@ export interface CatalogDocument {
   /** Legacy map of note ID → notes partition key retained for migration compatibility */
   noteBucketByNoteId: Record<string, string>;
 
-  /** Recurring task templates */
-  recurringTemplates: RecurringTemplate[];
+  /** The optional marker identifies the exact cursor written by calendar-date scheduling.
+   * An older writer can change `nextDue` without knowing about this field.
+   */
+  recurringTemplates: (RecurringTemplate & { calendarNextDue?: string })[];
 
   /** Automerge document ID for the shared integration binding registry */
   integrationRegistryDocId?: string;

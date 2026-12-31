@@ -5,6 +5,7 @@ import { createProjectId, createRecurringId, type ProjectId, type RecurringId } 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTodu } from "./index.js";
 import { createRecurringNamespace } from "./recurring.js";
+import * as schedule from "./schedule.js";
 import { todayInTimezone } from "./schedule.js";
 import { clearProcessors } from "./scheduling.js";
 import { initBootstrapStorage } from "./storage.js";
@@ -461,13 +462,17 @@ describe("recurring templates", () => {
       startDate: "2026-07-05",
     };
 
+    // Keep storage's clock monotonic while testing past and future scheduling dates.
+    let now: Date;
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date("2026-12-31T18:00:00Z"));
+      now = new Date("2026-12-31T18:00:00Z");
+      vi.spyOn(schedule, "todayInTimezone").mockImplementation((timeZone) =>
+        new Intl.DateTimeFormat("en-CA", { timeZone }).format(now),
+      );
     });
 
     afterEach(() => {
-      vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it("stores the same Sunday as upcoming and manual generation", async () => {
@@ -498,7 +503,7 @@ describe("recurring templates", () => {
       const { id } = result.value;
       await todu.recurring.pause(id);
       // Already Monday in UTC, still Sunday in Chicago.
-      vi.setSystemTime(new Date("2027-01-11T02:00:00Z"));
+      now = new Date("2027-01-11T02:00:00Z");
       expect(await todu.recurring.update(id, { paused: false })).toMatchObject({
         ok: true,
         value: { paused: false, nextDue: "2027-01-10" },
@@ -511,7 +516,7 @@ describe("recurring templates", () => {
     ])(
       "repairs a late %s cursor without skipping Sunday or rewinding a Chicago cursor",
       async (timezone, startDate) => {
-        vi.setSystemTime(new Date("2026-10-22T01:00:00Z"));
+        now = new Date("2026-10-22T01:00:00Z");
         await todu.close();
         const storage = await initBootstrapStorage(tmpDir);
         try {
@@ -534,7 +539,7 @@ describe("recurring templates", () => {
     );
 
     it("recovers a Sydney Sunday hidden by Monday without replaying processed dates", async () => {
-      vi.setSystemTime(new Date("2026-10-22T01:00:00Z"));
+      now = new Date("2026-10-22T01:00:00Z");
       await todu.close();
       const storage = await initBootstrapStorage(tmpDir);
       try {
@@ -555,14 +560,14 @@ describe("recurring templates", () => {
         const cursors = () => storage.catalog.doc().recurringTemplates.map((t) => t.nextDue);
         expect(await recurring.process()).toEqual({ ok: true, value: [] });
         expect(cursors()).toEqual(["2026-10-25", "2026-10-26"]);
-        vi.setSystemTime(new Date("2026-10-25T01:00:00Z"));
+        now = new Date("2026-10-25T01:00:00Z");
         expect(await recurring.process()).toMatchObject({
           ok: true,
           value: [{ scheduledDate: "2026-10-25" }],
         });
         expect(await recurring.process()).toEqual({ ok: true, value: [] });
         expect(cursors()).toEqual(["2026-10-26", "2026-10-26"]);
-        vi.setSystemTime(new Date("2026-10-26T01:00:00Z"));
+        now = new Date("2026-10-26T01:00:00Z");
         await recurring.create(input);
         expect(await recurring.process()).toMatchObject({
           ok: true,
@@ -571,6 +576,28 @@ describe("recurring templates", () => {
       } finally {
         await storage.close();
       }
+    });
+
+    it("does not replay an unscheduled and deleted Sunday after advancing to Monday", async () => {
+      now = new Date("2026-10-25T01:00:00Z");
+      const created = await todu.recurring.create({
+        ...sunday,
+        projectId,
+        schedule: "FREQ=WEEKLY;BYDAY=SU,MO",
+        timezone: "Australia/Sydney",
+      });
+      if (!created.ok) throw new Error(JSON.stringify(created.error));
+      const first = await todu.recurring.process();
+      if (!first.ok) throw new Error(JSON.stringify(first.error));
+      expect(first.value.map((t) => t.scheduledDate)).toEqual(["2026-10-25"]);
+      const { id } = first.value[0];
+      expect((await todu.task.update(id, { scheduledDate: null })).ok).toBe(true);
+      expect((await todu.task.delete(id)).ok).toBe(true);
+      expect(await todu.recurring.process()).toEqual({ ok: true, value: [] });
+      expect(await todu.recurring.get(created.value.id)).toMatchObject({
+        ok: true,
+        value: { nextDue: "2026-10-26", skippedDates: [] },
+      });
     });
 
     it("does not let an invalid paused rule prevent processing a healthy template", async () => {
@@ -602,14 +629,14 @@ describe("recurring templates", () => {
           expect(await recurring.process()).toEqual({ ok: true, value: [] });
           expect(stored().nextDue).toBe("2027-01-03");
 
-          vi.setSystemTime(new Date("2027-01-02T18:00:00Z"));
+          now = new Date("2027-01-02T18:00:00Z");
           storage.catalog.change((doc) => {
             doc.recurringTemplates[0].nextDue = "2027-01-02";
           });
           expect(await recurring.process()).toEqual({ ok: true, value: [] });
           expect(stored().nextDue).toBe("2027-01-03");
 
-          vi.setSystemTime(new Date("2027-01-11T18:00:00Z"));
+          now = new Date("2027-01-11T18:00:00Z");
           storage.catalog.change((doc) => {
             doc.recurringTemplates[0].nextDue = "2027-01-02";
           });
@@ -624,7 +651,7 @@ describe("recurring templates", () => {
           storage.catalog.change((doc) => {
             doc.recurringTemplates[0].nextDue = "2027-01-16";
           });
-          vi.setSystemTime(new Date("2027-01-24T18:00:00Z"));
+          now = new Date("2027-01-24T18:00:00Z");
           expect(await recurring.process()).toEqual({ ok: true, value: [] });
           expect(stored()).toMatchObject({ paused: true, nextDue: "2027-01-17" });
           expect(await recurring.resume(id)).toMatchObject({

@@ -61,8 +61,7 @@ export function createRecurringNamespace(
       const id = createRecurringId(`rec-${crypto.randomUUID().slice(0, 8)}`);
 
       // The start date is a lower bound, not necessarily a matching weekday.
-      const initialNextDue =
-        dueOnOrAfter(input, todayInTimezone(input.timezone)) ?? input.startDate;
+      const initialNextDue = dueOnOrAfter(input, todayInTimezone(input.timezone));
 
       const template: RecurringTemplate = {
         id,
@@ -73,7 +72,7 @@ export function createRecurringNamespace(
         schedule: input.schedule,
         timezone: input.timezone,
         startDate: input.startDate,
-        nextDue: initialNextDue,
+        nextDue: initialNextDue ?? input.startDate,
         missPolicy: input.missPolicy ?? "accumulate",
         skippedDates: [],
         paused: false,
@@ -89,7 +88,9 @@ export function createRecurringNamespace(
       }
 
       catalog.change((doc) => {
-        doc.recurringTemplates.push(template);
+        doc.recurringTemplates.push(
+          initialNextDue ? { ...template, calendarNextDue: initialNextDue } : template,
+        );
       });
 
       return ok(template);
@@ -156,18 +157,17 @@ export function createRecurringNamespace(
         if (input.endDate !== undefined) t.endDate = input.endDate;
         if (input.missPolicy !== undefined) t.missPolicy = input.missPolicy;
         if (input.paused !== undefined) t.paused = input.paused;
+        if (scheduleChanged || resuming) {
+          const next = dueOnOrAfter(t, todayInTimezone(t.timezone));
+          if (next) {
+            t.nextDue = next;
+            t.calendarNextDue = next;
+          } else {
+            delete t.calendarNextDue;
+          }
+        }
         t.updatedAt = new Date().toISOString();
       });
-
-      if (scheduleChanged || resuming) {
-        const updated = catalog.doc()!.recurringTemplates[index];
-        const next = dueOnOrAfter(updated, todayInTimezone(updated.timezone));
-        if (next) {
-          catalog.change((doc) => {
-            doc.recurringTemplates[index].nextDue = next;
-          });
-        }
-      }
 
       const result = catalog.doc()!.recurringTemplates[index];
       return ok(cloneTemplate(result));
@@ -216,6 +216,7 @@ export function createRecurringNamespace(
         doc.recurringTemplates[index].paused = false;
         if (next) {
           doc.recurringTemplates[index].nextDue = next;
+          doc.recurringTemplates[index].calendarNextDue = next;
         }
         doc.recurringTemplates[index].updatedAt = new Date().toISOString();
       });
@@ -482,13 +483,17 @@ function dueOnOrAfter(
 }
 
 async function alignedNextDue(
-  template: RecurringTemplate,
+  template: CatalogDocument["recurringTemplates"][number],
   today: string,
   catalog: DocHandle<CatalogDocument>,
   taskNs: ReturnType<typeof createTaskNamespace>,
 ): Promise<string | undefined> {
   const { nextDue, startDate, timezone, schedule, endDate } = template;
   const forward = dueOnOrAfter(template, nextDue);
+  // Never reinterpret a freshly advanced Monday as a legacy Sunday,
+  // even if Sunday's task has since been unscheduled and deleted.
+  if (template.calendarNextDue === nextDue && forward === nextDue) return nextDue;
+
   const previous = shiftDate(nextDue, -1);
   // A valid cursor may still mask a pending Sunday if Monday is also scheduled.
   // Never infer historical backlog from an otherwise valid cursor.
@@ -530,6 +535,7 @@ function saveNextDue(
       current.updatedAt === template.updatedAt
     ) {
       current.nextDue = nextDue;
+      current.calendarNextDue = nextDue;
     }
   });
 }
