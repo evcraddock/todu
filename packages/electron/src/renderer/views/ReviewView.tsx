@@ -790,8 +790,7 @@ function QuarterPreview({
   const areaId = screen === "planning" || walkthrough ? area.id : undefined;
   const waitingForProjects =
     projects === undefined &&
-    ((screen === "planning" && Boolean(focusIds?.length)) ||
-      (screen === "goals" && draftFocusIds.length > 0));
+    (screen === "goals" || (screen === "planning" && Boolean(focusIds?.length)));
   const setStep = (step: number) => setPosition({ step });
 
   // Anchor the current step by ID, including the fallback when the selected category disappears.
@@ -801,7 +800,7 @@ function QuarterPreview({
   }, [loaded, waitingForProjects, areaId, step, position]);
 
   useEffect(() => {
-    if (!loaded || waitingForProjects) return;
+    if (!loaded || (screen === "planning" && waitingForProjects)) return;
     try {
       if (screen === "plan" || screen === "review-notes") {
         writeQuarterWorkspace(quarterKey, null);

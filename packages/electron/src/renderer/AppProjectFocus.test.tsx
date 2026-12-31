@@ -1431,6 +1431,48 @@ describe("Planning navigation", () => {
     await screen.findByRole("button", { name: "Edit goals" });
   });
 
+  it("waits for the full project list even when a filtered search has already succeeded", async () => {
+    const key = "todu:quarter-workflow:v1:2030-Q1";
+    localStorage.setItem("todu:plan-quarter-selection", "2030-Q1");
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        screen: "goals",
+        step: 0,
+        focusIds: null,
+        draftFocusIds: [],
+        projectFilter: { priority: "high" },
+        reflectionForPlan: true,
+        impression: "",
+        notes: {},
+        completed: { "went-well": true, improve: true },
+        goals: {},
+      }),
+    );
+    const project = {
+      id: "demo",
+      name: "Demo",
+      status: "active" as const,
+      priority: "high" as const,
+      authorizedAssigneeActorIds: [],
+      createdAt: "2026-12-20T15:00:00Z",
+      updatedAt: "2026-12-20T15:00:00Z",
+    };
+    const list = vi.mocked(window.todu.project.list);
+    list.mockImplementation(async (filter) => {
+      if (!filter) throw new Error("Offline");
+      return { ok: true, value: [project] };
+    });
+    render(<App />);
+    await screen.findByText(/Could not load Focus Projects/, {}, { timeout: 4000 });
+    expect(list).toHaveBeenCalledWith({ priority: "high" });
+    expect(screen.queryByRole("button", { name: "Add Demo" })).toBeNull();
+    list.mockResolvedValue({ ok: true, value: [project] });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Demo" }));
+    expect(JSON.parse(localStorage.getItem(key) ?? "{}").draftFocusIds).toEqual(["demo"]);
+  });
+
   it("keeps the project step and draft intact until a failed lookup is retried", async () => {
     const key = "todu:quarter-workflow:v1:2030-Q4";
     const draft = JSON.stringify({
