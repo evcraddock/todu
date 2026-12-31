@@ -128,7 +128,7 @@ describe("Pi Durable worker integration", () => {
     );
     expect(review).toMatchObject({
       markdown: "The demo site shipped after testing.",
-      promptVersion: "quarterly-review-v6",
+      promptVersion: "quarterly-review-v7",
       modelId: model.id,
     });
     expect(getEvidence).toHaveBeenCalledWith("2026-Q4", "America/Chicago");

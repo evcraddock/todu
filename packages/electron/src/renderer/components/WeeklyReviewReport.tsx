@@ -23,7 +23,7 @@ export function WeeklyReviewReport({
 }) {
   const [confirming, setConfirming] = useState(false);
   return (
-    <article className="weekly-report">
+    <article className="review-report weekly-report">
       <div className="plan-project-heading">
         <span>
           {weekStart} through {weekEnd}

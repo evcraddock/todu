@@ -71,8 +71,8 @@ export async function quarterReviewContent(
   summarize: (content: string) => Promise<string>,
 ): Promise<string> {
   // Allow one token per UTF-8 byte even for dense identifiers and punctuation.
-  // The longer prompt is ~3.9 KB. Allow extra framing space, scaling down on small models.
-  const instructions = Math.min(4608, Math.ceil(contextWindow / 4));
+  // Reserve room for the 4.4 KB review prompt and framing, scaling down on small models.
+  const instructions = Math.min(5120, Math.ceil(contextWindow / 4));
   const budget = Math.min(
     256_000,
     contextWindow - instructions - quarterReviewOutputLimit(contextWindow),
