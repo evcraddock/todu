@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-30
+
+### Fixed
+
+- Quarterly AI reviews now summarize large amounts of activity in batches instead of stopping when the evidence exceeds one request. The final review uses your original plan and reflections. If a batch fails, your reflections stay saved and you can retry (#618).
+
 ## [0.28.3] - 2026-12-27
 
 ### Fixed
