@@ -719,7 +719,10 @@ describe("Planning navigation", () => {
     });
     expect(finish.disabled).toBe(false);
     fireEvent.click(finish);
-    fireEvent.click(await screen.findByRole("button", { name: "Save week plan" }));
+    // The save button appears before the asynchronous quarterly goal check finishes.
+    const save = await screen.findByRole<HTMLButtonElement>("button", { name: "Save week plan" });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
     await waitFor(() => expect(saveWeekPlan).toHaveBeenCalledOnce());
     expect(saveWeekPlan.mock.calls[0][1].lifeCategories).toEqual([
       { ...music, intent: "" },
