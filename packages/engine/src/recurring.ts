@@ -402,7 +402,14 @@ async function processRecurringTemplates(
   async function generateUnlessSkipped(template: StoredTemplate, date: string) {
     const dates = occurrenceDates(template, date);
     // Read the live skip list: another device may have synced a legacy deletion after repair.
-    if (dates.some((day) => template.skippedDates.includes(day))) return;
+    if (
+      dates.some(
+        (day) =>
+          template.skippedDates.includes(day) ||
+          template[`skippedTask:${generateScheduledTaskId(template.id, day)}`],
+      )
+    )
+      return;
     const result = await generateTaskFromTemplate(template, dates, catalog, taskNs);
     if (result.ok) created.push(result.value);
   }
@@ -473,13 +480,13 @@ export function registerRecurringProcessor(catalog: DocHandle<CatalogDocument>, 
 }
 
 /**
- * Add a date to a template's skip list.
+ * Remember a deleted occurrence by date or, if it was moved, by its original task ID.
  * Called when a generated task is deleted.
  */
 export function addToSkipList(
   catalog: DocHandle<CatalogDocument>,
   templateId: string,
-  date: string,
+  date: string | undefined,
   taskId: TaskId,
 ): void {
   const doc = catalog.doc();
@@ -488,20 +495,17 @@ export function addToSkipList(
   const index = doc.recurringTemplates.findIndex((t) => t.id === templateId);
   if (index === -1) return;
 
-  const template = doc.recurringTemplates[index];
-  if (template.skippedDates.includes(date)) return;
-
-  // A moved task's off-schedule destination is not an occurrence. Recording
-  // it as one can suppress an unrelated Sunday on a device with legacy IDs.
-  if (
-    generateScheduledTaskId(templateId, date) !== taskId &&
-    !isScheduledDate(template.schedule, template.startDate, template.timezone, date)
-  )
-    return;
-
-  catalog.change((doc) => {
-    doc.recurringTemplates[index].skippedDates.push(date);
-  });
+  // Never skip a moved task's destination. It can be another genuine occurrence.
+  // Separate keys let concurrent deletions merge without initializing a shared list.
+  if (!date || generateScheduledTaskId(templateId, date) !== taskId) {
+    catalog.change((doc) => {
+      doc.recurringTemplates[index][`skippedTask:${taskId}`] = true;
+    });
+  } else if (!doc.recurringTemplates[index].skippedDates.includes(date)) {
+    catalog.change((doc) => {
+      doc.recurringTemplates[index].skippedDates.push(date);
+    });
+  }
 }
 
 // ============================================================================

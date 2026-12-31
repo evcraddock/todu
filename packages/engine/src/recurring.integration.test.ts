@@ -638,6 +638,25 @@ describe("recurring templates", () => {
       }
     });
 
+    it.each(["2027-01-09", "2027-01-17", null])(
+      "keeps a manually generated Sunday deleted after moving its date to %s",
+      async (destination) => {
+        const created = await todu.recurring.create({ ...sunday, projectId });
+        if (!created.ok) throw new Error(JSON.stringify(created.error));
+        const early = await todu.recurring.generate(created.value.id, "2027-01-10");
+        if (!early.ok) throw new Error(JSON.stringify(early.error));
+        expect((await todu.task.update(early.value.id, { scheduledDate: destination })).ok).toBe(
+          true,
+        );
+        expect((await todu.task.delete(early.value.id)).ok).toBe(true);
+        now = new Date("2027-01-17T18:00:00Z");
+        expect(await todu.recurring.process()).toMatchObject({
+          ok: true,
+          value: [{ scheduledDate: "2027-01-03" }, { scheduledDate: "2027-01-17" }],
+        });
+      },
+    );
+
     it("does not treat a new skip for a moved task as a legacy Saturday skip", async () => {
       await todu.close();
       const storage = await initBootstrapStorage(tmpDir);

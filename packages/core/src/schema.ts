@@ -77,6 +77,8 @@ export interface CatalogDocument {
     calendarNextDue?: string;
     /** Only schedules inherited from the old engine can have shifted task IDs. */
     legacyOccurrenceIds?: boolean;
+    /** Moved or unscheduled occurrences retain their deterministic IDs, not their original dates. */
+    [key: `skippedTask:${string}`]: true | undefined;
   })[];
 
   /** Automerge document ID for the shared integration binding registry */
