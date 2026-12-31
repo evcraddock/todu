@@ -5,7 +5,6 @@ import {
   type CreateRecurringInput,
   type CreateTaskInput,
   createRecurringId,
-  dateToTimezoneISO,
   err,
   generateScheduledTaskId,
   notFound,
@@ -25,6 +24,7 @@ import {
 import {
   describeSchedule,
   isScheduledDate,
+  legacyOccurrenceDate,
   nextOccurrence,
   nextOccurrences,
   todayInTimezone,
@@ -484,14 +484,11 @@ function alignedNextDue(template: RecurringTemplate): string | undefined {
   // East of UTC the old engine could return Monday for a Sunday rule.
   // Only rewind when the old fixed UTC hour reproduces that exact shift.
   const previous = shiftDate(nextDue, -1);
-  if (isScheduledDate(schedule, startDate, timezone, previous, endDate)) {
-    const midnight = dateToTimezoneISO(startDate, "start", timezone);
-    const legacyInstant = new Date(previous + midnight.slice(10));
-    const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(
-      legacyInstant,
-    );
-    if (localDate === nextDue) return previous;
-  }
+  if (
+    isScheduledDate(schedule, startDate, timezone, previous, endDate) &&
+    legacyOccurrenceDate(startDate, timezone, previous) === nextDue
+  )
+    return previous;
   return forward;
 }
 

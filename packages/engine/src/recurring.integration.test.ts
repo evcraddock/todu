@@ -505,27 +505,33 @@ describe("recurring templates", () => {
       });
     });
 
-    it("repairs a late Sydney cursor without skipping Sunday or rewinding a Chicago cursor", async () => {
-      vi.setSystemTime(new Date("2026-10-22T01:00:00Z"));
-      await todu.close();
-      const storage = await initBootstrapStorage(tmpDir);
-      try {
-        const recurring = createRecurringNamespace(storage.catalog, storage.repo);
-        await recurring.create({ ...sunday, projectId, timezone: "Australia/Sydney" });
-        await recurring.create({ ...sunday, projectId, schedule: "FREQ=WEEKLY;BYDAY=FR,SU" });
-        storage.catalog.change((doc) => {
-          doc.recurringTemplates[0].nextDue = "2026-10-26";
-          doc.recurringTemplates[1].nextDue = "2026-11-07";
-        });
-        expect(await recurring.process()).toEqual({ ok: true, value: [] });
-        expect(storage.catalog.doc().recurringTemplates.map((t) => t.nextDue)).toEqual([
-          "2026-10-25",
-          "2026-11-08",
-        ]);
-      } finally {
-        await storage.close();
-      }
-    });
+    it.each([
+      ["Australia/Sydney", "2026-07-05"],
+      ["Europe/Berlin", "2026-03-29"],
+    ])(
+      "repairs a late %s cursor without skipping Sunday or rewinding a Chicago cursor",
+      async (timezone, startDate) => {
+        vi.setSystemTime(new Date("2026-10-22T01:00:00Z"));
+        await todu.close();
+        const storage = await initBootstrapStorage(tmpDir);
+        try {
+          const recurring = createRecurringNamespace(storage.catalog, storage.repo);
+          await recurring.create({ ...sunday, projectId, timezone, startDate });
+          await recurring.create({ ...sunday, projectId, schedule: "FREQ=WEEKLY;BYDAY=FR,SU" });
+          storage.catalog.change((doc) => {
+            doc.recurringTemplates[0].nextDue = "2026-10-26";
+            doc.recurringTemplates[1].nextDue = "2026-11-07";
+          });
+          expect(await recurring.process()).toEqual({ ok: true, value: [] });
+          expect(storage.catalog.doc().recurringTemplates.map((t) => t.nextDue)).toEqual([
+            "2026-10-25",
+            "2026-11-08",
+          ]);
+        } finally {
+          await storage.close();
+        }
+      },
+    );
 
     it("does not let an invalid paused rule prevent processing a healthy template", async () => {
       const broken = await todu.recurring.create({ ...sunday, projectId });

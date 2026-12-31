@@ -17,29 +17,47 @@ function parseRule(rule: string, startDate: string, timezone: string): rruleNs.R
   const options = RRule.parseString(rule);
   // An explicit UTC UNTIL is an instant, unlike a date-only UNTIL.
   if (options.until && /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(rule)) {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric",
-      hourCycle: "h23",
-    }).formatToParts(options.until);
-    const value = (key: string) => Number(parts.find(({ type }) => type === key)?.value);
-    options.until = new Date(
-      Date.UTC(
-        value("year"),
-        value("month") - 1,
-        value("day"),
-        value("hour"),
-        value("minute"),
-        value("second"),
-      ),
-    );
+    options.until = localCalendarFields(options.until, timezone);
   }
   return new RRule({ ...options, dtstart: new Date(`${startDate}T00:00:00Z`) });
+}
+
+/** Express an instant's local wall clock as floating RRULE fields. */
+function localCalendarFields(instant: Date, timezone: string): Date {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(instant);
+  const value = (key: string) => Number(parts.find(({ type }) => type === key)?.value);
+  return new Date(
+    Date.UTC(
+      value("year"),
+      value("month") - 1,
+      value("day"),
+      value("hour"),
+      value("minute"),
+      value("second"),
+    ),
+  );
+}
+
+/** Reproduce the old fixed UTC time only when identifying a shifted stored date. */
+export function legacyOccurrenceDate(startDate: string, timezone: string, date: string): string {
+  // The old engine sampled the offset at 00:00 UTC, which can differ from
+  // the noon offset on the day daylight saving starts or ends.
+  const midnight = new Date(`${startDate}T00:00:00Z`);
+  const local = localCalendarFields(midnight, timezone);
+  const offset = local.getTime() - midnight.getTime();
+  const legacyStart = new Date(midnight.getTime() - offset);
+  const occurrence = new Date(`${date}T00:00:00Z`);
+  occurrence.setUTCHours(legacyStart.getUTCHours(), legacyStart.getUTCMinutes());
+  return localCalendarFields(occurrence, timezone).toISOString().slice(0, 10);
 }
 
 /**
