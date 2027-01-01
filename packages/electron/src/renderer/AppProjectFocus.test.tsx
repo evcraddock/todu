@@ -1201,22 +1201,28 @@ describe("Planning navigation", () => {
     expect(priorQuarter).not.toBe(vi.mocked(window.todu.planning.getQuarter).mock.calls[0][0]);
   });
 
-  it("uses Settings order in the open saved plan and goal wizard", async () => {
+  it("uses Settings order in the open saved plan and goal wizard", async ({ onTestFinished }) => {
+    // Planning starts one week ago, so Today crosses from Q4 into Q1.
+    vi.setSystemTime(new Date(2027, 0, 1, 12));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const music = { id: "music", name: "Music" };
     const social = { id: "life-social", name: "Social" };
     let preferences = [music, social];
     window.todu.planning.readWorkspace = (key) => (key === "categories" ? preferences : undefined);
-    vi.mocked(window.todu.planning.getQuarter).mockResolvedValueOnce({
+    const plan = {
+      focusProjects: [],
+      lifeCategories: [music, social],
+      goals: [
+        { ...music, outcome: "Learn trumpet", success: "Play a tune" },
+        { ...social, outcome: "Host dinner", success: "Pick a date" },
+      ],
+    };
+    vi.mocked(window.todu.planning.getQuarter).mockImplementation(async (period) => ({
       ok: true,
-      value: {
-        focusProjects: [],
-        lifeCategories: [music, social],
-        goals: [
-          { ...music, outcome: "Learn trumpet", success: "Play a tune" },
-          { ...social, outcome: "Host dinner", success: "Pick a date" },
-        ],
-      },
-    });
+      value: period === "2027-Q1" ? plan : null,
+    }));
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Quarter", exact: true }));
