@@ -1,5 +1,11 @@
 # @todu/core
 
+## 0.29.3
+
+### Patch Changes
+
+- Track corrected recurring dates and deleted occurrence identities in the catalog so the scheduler can distinguish legacy dates from current ones.
+
 ## 0.29.2
 
 ### Patch Changes

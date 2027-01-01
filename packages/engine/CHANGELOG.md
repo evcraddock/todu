@@ -1,5 +1,13 @@
 # @todu/engine
 
+## 0.25.5
+
+### Patch Changes
+
+- Keep recurring tasks on their scheduled local dates across daylight saving changes and repair shifted due dates without duplicating previously generated or skipped occurrences.
+- Updated dependencies
+  - @todu/core@0.29.3
+
 ## 0.25.4
 
 ### Patch Changes

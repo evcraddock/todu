@@ -1,5 +1,14 @@
 # @todu/recurring-worker
 
+## 0.2.7
+
+### Patch Changes
+
+- Require the engine fix that keeps recurring tasks on their local calendar dates across daylight saving changes.
+- Updated dependencies
+  - @todu/engine@0.25.5
+  - @todu/core@0.29.3
+
 ## 0.2.6
 
 ### Patch Changes
